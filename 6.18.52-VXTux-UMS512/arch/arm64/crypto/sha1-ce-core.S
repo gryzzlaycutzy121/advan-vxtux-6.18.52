@@ -65,7 +65,7 @@
 	 * void sha1_ce_transform(struct sha1_ce_state *sst, u8 const *src,
 	 *			  int blocks)
 	 */
-ENTRY(sha1_ce_transform)
+SYM_FUNC_START(sha1_ce_transform)
 	frame_push	3
 
 	mov		x19, x0
@@ -128,12 +128,10 @@ CPU_LE(	rev32		v11.16b, v11.16b	)
 
 	cbz		w21, 3f
 
-	if_will_cond_yield_neon
-	st1		{dgav.4s}, [x19]
-	str		dgb, [x19, #16]
-	do_cond_yield_neon
-	b		0b
-	endif_yield_neon
+	/* 6.18: macro if_will_cond_yield_neon/do_cond_yield_neon/endif_yield_neon
+	 * dihapus; cond_yield hanya berisi jika CONFIG_PREEMPT_VOLUNTARY, dan
+	 * VXTux berjalan dengan CONFIG_PREEMPT -> tidak ada yield opsional di sini.
+	 */
 
 	b		1b
 
@@ -160,4 +158,4 @@ CPU_LE(	rev32		v11.16b, v11.16b	)
 	str		dgb, [x19, #16]
 	frame_pop
 	ret
-ENDPROC(sha1_ce_transform)
+SYM_FUNC_END(sha1_ce_transform)
