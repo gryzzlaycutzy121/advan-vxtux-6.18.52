@@ -128,12 +128,13 @@ CPU_LE(	rev32		v11.16b, v11.16b	)
 
 	cbz		w21, 3f
 
-	/*
-	 * VXTux 6.18: if_will_cond_yield_neon/do_cond_yield_neon were removed
-	 * from asm/assembler.h upstream. kernel_neon_begin() keeps preemption
-	 * disabled across sha1_ce_transform(), so the intermediate state save
-	 * is no longer required.
-	 */
+	if_will_cond_yield_neon
+	st1		{dgav.4s}, [x19]
+	str		dgb, [x19, #16]
+	do_cond_yield_neon
+	b		0b
+	endif_yield_neon
+
 	b		1b
 
 	/*
