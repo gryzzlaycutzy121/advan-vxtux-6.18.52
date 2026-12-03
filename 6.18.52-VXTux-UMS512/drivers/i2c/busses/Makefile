@@ -22,6 +22,8 @@ i2c-designware-pci-y					:= i2c-designware-pcidrv.o
 obj-$(CONFIG_I2C_GPIO)		+= i2c-gpio.o
 obj-$(CONFIG_I2C_CBUS_GPIO)	+= i2c-cbus-gpio.o
 obj-$(CONFIG_I2C_SPRD)		+= i2c-sprd.o
+# Sharkl5Pro hard I2C (vendor blob i2c-sprd-hw.ko, donor 5.4 vendor tree).
+obj-$(CONFIG_I2C_SPRD_HW)	+= i2c-sprd-hw.o
 obj-$(CONFIG_I2C_VERSATILE)	+= i2c-versatile.o
 obj-$(CONFIG_I2C_MPC)		+= i2c-mpc.o
 obj-$(CONFIG_I2C_VIRTIO)	+= i2c-virtio.o

@@ -14,6 +14,10 @@ sm3-neon-y := sm3-neon-glue.o sm3-neon-core.o
 obj-$(CONFIG_CRYPTO_SM3_ARM64_CE) += sm3-ce.o
 sm3-ce-y := sm3-ce-glue.o sm3-ce-core.o
 
+# VXTux: replaces vendor blob sha1-ce.ko (donor 5.4 vendor tree).
+obj-$(CONFIG_CRYPTO_SHA1_ARM64_CE) += sha1-ce-core.o sha1-ce-glue.o
+CFLAGS_sha1-ce-core.o := -march=armv8-a+crypto
+
 obj-$(CONFIG_CRYPTO_SM4_ARM64_CE) += sm4-ce-cipher.o
 sm4-ce-cipher-y := sm4-ce-cipher-glue.o sm4-ce-cipher-core.o
 
