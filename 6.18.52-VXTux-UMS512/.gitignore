@@ -183,3 +183,5 @@ sphinx_*/
 
 # Rust analyzer configuration
 /rust-project.json
+# Firmware himax DI-EXCLUDE dari *.bin (di-embed ke Image)
+!drivers/vxtux/touch/hx83102e/hxchipset/Himax_firmware.bin

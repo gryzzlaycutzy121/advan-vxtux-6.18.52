@@ -164,10 +164,20 @@ ld_array_end_str = _binary_$(srctree)/$(src)_Himax_firmware_bin_end
 ld_array_end_sym = $(subst -,_,$(subst .,_,$(subst /,_,$(ld_array_end_str))))
 obj_array_end_sym = _binary___Himax_firmware_bin_end
 
-$(src)/Himax_firmware.o: $(src)/Himax_firmware.bin FORCE
-	$(LD) $(LDFLAGS) -r -b binary $(srctree)/$(src)/Himax_firmware.bin -o $(objtree)/$(obj)/Himax_firmware.o
-	$(OBJCOPY) --redefine-sym $(ld_array_start_sym)=$(obj_array_start_sym) $(objtree)/$(obj)/Himax_firmware.o
-	$(OBJCOPY) --redefine-sym $(ld_array_size_sym)=$(obj_array_size_sym) $(objtree)/$(obj)/Himax_firmware.o
-	$(OBJCOPY) --redefine-sym $(ld_array_end_sym)=$(obj_array_end_sym) $(objtree)/$(obj)/Himax_firmware.o
+# ld -r -b binary menghasilkan simbol _binary_<path-mangled>_*; driver memakai
+# nama pendek gaya vendor, jadi di-redefine dengan objcopy. Rule ini WAJIB lewat
+# if_changed: modpost membaca daftar target lalu -include setiap .X.o.cmd
+# (scripts/Makefile.modpost:155) — dengan recipe biasa (tanpa if_changed),
+# fixdep tidak menulis .Himax_firmware.o.cmd dan build mati dengan
+# "drivers/vxtux/touch/hx83102e/hxchipset/.Himax_firmware.o.cmd: No such file or
+# directory" pada langkah modpost (vmlinux.symvers).
+quiet_cmd_himax_fw = LD      $@
+      cmd_himax_fw = $(LD) $(LDFLAGS) -r -b binary $(srctree)/$(src)/Himax_firmware.bin -o $(objtree)/$(obj)/Himax_firmware.o && \
+                     $(OBJCOPY) --redefine-sym $(ld_array_start_sym)=$(obj_array_start_sym) $(objtree)/$(obj)/Himax_firmware.o && \
+                     $(OBJCOPY) --redefine-sym $(ld_array_size_sym)=$(obj_array_size_sym) $(objtree)/$(obj)/Himax_firmware.o && \
+                     $(OBJCOPY) --redefine-sym $(ld_array_end_sym)=$(obj_array_end_sym) $(objtree)/$(obj)/Himax_firmware.o
+
+$(obj)/Himax_firmware.o: $(src)/Himax_firmware.bin FORCE
+	$(call if_changed,himax_fw)
 
 endif
