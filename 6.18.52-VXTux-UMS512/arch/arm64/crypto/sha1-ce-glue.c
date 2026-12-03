@@ -16,7 +16,9 @@
 
 #include <asm/neon.h>
 #include <asm/simd.h>
-#include <asm/unaligned.h>
+/* 6.18 tidak lagi punya asm/unaligned.h — aksesor unaligned tinggal di
+ * include/linux/unaligned.h (konsolidasi arch header). */
+#include <linux/unaligned.h>
 #include <crypto/internal/hash.h>
 #include <crypto/internal/simd.h>
 #include <crypto/sha1.h>
