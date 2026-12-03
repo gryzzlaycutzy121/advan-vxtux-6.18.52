@@ -52,3 +52,18 @@ verifikasi akhir = load test lkvm.
 
 - 2 ENV-SKIP by design di load test: `ion_ipc_trusty` (butuh secure world), `ims_bridge_t` (butuh modem/CP).
 - Firmware: semua blob kernel-consumer sudah distage + diembed (Himax) — lihat `FIRMWARE-MANIFEST.md`.
+
+## Hasil verifikasi akhir (2026-12-03)
+
+- **CI QEMU** (run 47088970685, branch fw-embed @ 97b167af2, firmware Himax di-embed): **SUCCESS** — `total=235 loaded=233 skipped=2 failed=0`, `VXTUX-MODTEST-PASS`.
+- **lkvm device** (Image_mt_v19 dari run yang sama + initrd eksternal kosong valid): **identik** — `total=235 loaded=233 skipped=2 failed=0`, `reboot: Power down`, `KVM session ended normally`.
+- Modul port baru yang ikut diverifikasi: `sha1-ce.ko` LOAD OK, `i2c-sprd-hw.ko` LOAD OK, `hx83102e`/himax LOAD OK (`Himax common touch panel driver init 123!`) — di **device**, bukan cuma QEMU.
+- 2 ENV-SKIP by design (butuh secure world / modem-CP): `ion_ipc_trusty`, `ims_bridge_t`.
+- Sisa "LOAD FAIL" 21 baris = pola pass-1 dependency-order (retry → LOAD OK), bukan failure; SUMMARY yang menentukan.
+- Firmware: 26 blob (core + camera) ter-bundle + md5-verified; Himax_firmware.bin (131072 B, md5 `9860704774123435d86fff14e0769206`) di-embed ke Image; bundle stage di device `/data/local/tmp/vxtux_fw/lib/firmware/` (26 file, md5 identik katalog).
+
+## Rangkuman porting 5.4 → 6.18 (modul baru sesi ini)
+
+- `i2c-sprd-hw`: donor mainline 5.4.210 `drivers/i2c/busses/i2c-sprd-hw.c`; warning `.remove` signature (bukan fatal).
+- `sha1-ce`: donor arm64; adaptasi 6.18 = SYM_FUNC_START/END, hapus blok yield-neon (PREEMPT=y), `linux/unaligned.h`, SATU modul `sha1-ce.o` (core+glue).
+- `hx83102e`: sudah port + firmware embed (rule Makefile `if_changed` utk modpost `.cmd`).
