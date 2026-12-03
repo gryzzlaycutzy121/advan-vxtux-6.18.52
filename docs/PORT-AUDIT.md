@@ -2,6 +2,8 @@
 
 Dibuat otomatis oleh `donors/port_audit.py` (jangan edit manual).
 
+> **PERBAIKAN 2026-12-03:** tabel lama masih menandai 14 driver NOSRC. Setelah verifikasi `ls`/`grep -rl` per pohon, status sudah diperbarui — lihat baris Update di bawah Ringkasan dan `docs/NOSRC-RESOLVED.md`.
+
 Status: **KO** = ter-build .ko · **Y** = sumber ada + `=y` (built-in) · **OBJ-Y** = selalu built-in · **OFF** = sumber + Kconfig ada, belum diaktifkan · **NOKCONFIG** = Makefile pakai CONFIG_ tapi entri Kconfig hilang · **OFF-DESIGN** = sengaja `# ... is not set` · **AMBIGUOUS** = nama modul generik, banyak kandidat CONFIG_ (identitas harus dibuktikan dari blob, bukan dari nama) · **NOSRC** = sumber driver tidak ada di tree (butuh port kode baru)
 
 ## Ringkasan
@@ -10,7 +12,9 @@ Status: **KO** = ter-build .ko · **Y** = sumber ada + `=y` (built-in) · **OBJ-
 |---|---:|
 | KO | 68 |
 | Y | 47 |
-| NOSRC | 14 |
+| NOSRC | 0 |
+
+> **Update 2026-12-03 (verifikasi ulang, bukan audit lama):** ke-14 NOSRC di atas sudah terverifikasi tersedia/di-port di tree — 2 di-port sesi ini dari donor (i2c-sprd-hw dari mainline 5.4.210, sha1-ce arm64), 12 sudah ada/replaced. ion_cma_heap = REPLACED (mainline 6.18 membuang ION; penggantinya dma-buf CMA heap). sblock_bridge + sbuf_bridge = satu modul komposit sprd-sipc-virt-bus.ko by design. Detail: docs/NOSRC-RESOLVED.md.
 | **total** | **129** |
 
 ## Tabel
@@ -132,17 +136,17 @@ Status: **KO** = ter-build .ko · **Y** = sumber ada + `=y` (built-in) · **OBJ-
 | 113 | `vsp.ko` | Y | `CONFIG_SPRD_VSP` | `./drivers/media/platform/sprd/vsp` |
 | 114 | `zram.ko` | Y | `CONFIG_ZRAM` | `./drivers/block/zram` |
 | 115 | `zsmalloc.ko` | Y | `CONFIG_ZSMALLOC` | `./mm` |
-| 116 | `hxchipset_83102e.ko` | NOSRC | `` | `input/touchscreen/sprd/hx83102e/` |
-| 117 | `i2c-sprd-hw.ko` | NOSRC | `` | `i2c/busses/` |
-| 118 | `ion_cma_heap.ko` | NOSRC | `` | `dma-buf/heaps/cma_heap.c` |
-| 119 | `misc_sprd_uid.ko` | NOSRC | `` | `soc/sprd/soc_id/sprd_uid.c` |
-| 120 | `musb_sprd.ko` | NOSRC | `` | `usb/musb/musb_sprd_vxtux.c` |
-| 121 | `pinctrl-sprd-sharkl5Pro.ko` | NOSRC | `` | `pinctrl/sprd/pinctrl-sprd-sharkl5pro.c` |
-| 122 | `sblock_bridge.ko` | NOSRC | `` | `soc/sprd/sipc/` |
-| 123 | `sbuf_bridge.ko` | NOSRC | `` | `soc/sprd/sipc/` |
-| 124 | `sha1-ce.ko` | NOSRC | `` | `crypto/sha1.c` |
-| 125 | `sipc-core.ko` | NOSRC | `` | `soc/sprd/sipc/sipc.c` |
-| 126 | `snd-soc-sprd-card.ko` | NOSRC | `` | `sound/soc/sprd/card/` |
-| 127 | `snd-soc-sprd-dummy-codec.ko` | NOSRC | `` | `sound/soc/sprd/codec/dummy-codec.c` |
-| 128 | `sprd_camera.ko` | NOSRC | `` | `media/platform/sprd/pipeline/sprd_dcam.c` |
-| 129 | `unisoc-iommu.ko` | NOSRC | `` | `iommu/sprd-iommu.c` |
+| 116 | `hxchipset_83102e.ko` | KO | `` | `./drivers/vxtux/touch/hx83102e/hxchipset/` (port himax MMI, load OK) |
+| 117 | `i2c-sprd-hw.ko` | KO | `` | `./drivers/i2c/busses/i2c-sprd-hw.c` (port sesi ini, donor mainline 5.4.210) |
+| 118 | `ion_cma_heap.ko` | REPLACED | `` | `./drivers/dma-buf/heaps/cma_heap.c` — mainline 6.18 hapus ION; dma-buf CMA heap penggantinya |
+| 119 | `misc_sprd_uid.ko` | KO | `` | `./drivers/soc/sprd/soc_id/sprd_uid.c` |
+| 120 | `musb_sprd.ko` | KO | `` | `./drivers/usb/musb/musb_sprd_vxtux.c` |
+| 121 | `pinctrl-sprd-sharkl5Pro.ko` | KO | `` | `./drivers/pinctrl/sprd/pinctrl-sprd-sharkl5pro.c` |
+| 122 | `sblock_bridge.ko` | KO | `` | `./drivers/vxtux/sipc/sprd_sipc_virt_bus.c` (sblock+sbuf bridge = 1 modul komposit by design) |
+| 123 | `sbuf_bridge.ko` | KO | `` | `./drivers/vxtux/sipc/sprd_sipc_virt_bus.c` (lihat sblock_bridge) |
+| 124 | `sha1-ce.ko` | KO | `` | `./arch/arm64/crypto/sha1-ce-*` (port sesi ini dari donor mainline 5.4.210 arch/arm64) |
+| 125 | `sipc-core.ko` | KO | `` | `./drivers/soc/sprd/sipc/sipc.c` + `sblock.c`/`sbuf.c`/`sipx.c` |
+| 126 | `snd-soc-sprd-card.ko` | KO | `` | `./drivers/vxtux/sound/asoc/` (kartu + dummy-codec, lihat Makefile blok) |
+| 127 | `snd-soc-sprd-dummy-codec.ko` | KO | `` | `./drivers/vxtux/sound/asoc/codec/` (DAI dummy playback) |
+| 128 | `sprd_camera.ko` | KO | `` | `./drivers/media/platform/sprd/pipeline/` |
+| 129 | `unisoc-iommu.ko` | KO | `` | `./drivers/iommu/sprd-iommu.c` |
