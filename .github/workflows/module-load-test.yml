@@ -172,6 +172,12 @@ jobs:
             fi
           done < /tmp/modules.list
           echo "ko in initramfs: $(find /tmp/initramfs/modules -name '*.ko' | wc -l)"
+          # VXTux: uji path RUNTIME request_firmware di guest (bukan embedded table):
+          # regulatory.db utk cfg80211, Himax_firmware.bin utk jalur runtime himax.
+          # branch runtime-fw-test = EMBEDDED=n, jadi himax HARUS request_firmware.
+          mkdir -p /tmp/initramfs/lib/firmware
+          cp -r guestfw/lib/firmware/. /tmp/initramfs/lib/firmware/
+          echo "fw in initramfs: $(ls /tmp/initramfs/lib/firmware | tr '\n' ' ')"
           (cd /tmp/initramfs && find . | cpio -o -H newc --owner root:root | gzip -9) > /tmp/initramfs.cpio.gz
           ls -lh /tmp/initramfs.cpio.gz
           gzip -t /tmp/initramfs.cpio.gz
