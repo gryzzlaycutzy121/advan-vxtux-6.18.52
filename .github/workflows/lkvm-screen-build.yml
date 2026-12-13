@@ -47,7 +47,7 @@ jobs:
         run: |
           cd 6.18.52-VXTux-UMS512
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH=/tmp/mods \
-            INSTALL_MOD_STRIP=1 modules_install
+            INSTALL_MOD_STRIP=1 DEPMOD=/bin/true modules_install
           mkdir -p /tmp/out/Image_lkvmscreen.mods
           cp arch/arm64/boot/Image /tmp/out/Image_lkvmscreen
           cp .config /tmp/out/effective.config
