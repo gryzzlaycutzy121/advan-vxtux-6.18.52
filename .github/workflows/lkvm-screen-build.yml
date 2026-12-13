@@ -35,6 +35,7 @@ jobs:
                    CONFIG_EXT4_FS=y; do
             grep -qx "$s" .config && echo "ok  $s" || { echo "::error::HILANG: $s"; rc=1; }
           done
+          grep -E "^CONFIG_NETFS_SUPPORT=" .config && { echo "::error::NETFS_SUPPORT aktif (fs/netfs rusak di tree ini)"; rc=1; }
           grep -E '^CONFIG_(LOCALVERSION|MODULE_SIG_HASH|MODULE_SIG_KEY|MODULE_SIG_FORCE|MODVERSIONS|INITRAMFS_SOURCE)=' .config
           exit $rc
       - name: Build Image + modules

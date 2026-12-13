@@ -25,9 +25,10 @@ CONFIG_VIRTIO_CONSOLE=y
 CONFIG_VIRTIO_BALLOON=y
 CONFIG_HW_RANDOM_VIRTIO=y
 CONFIG_VIRTIO_INPUT=y
-CONFIG_NET_9P=y
-CONFIG_NET_9P_VIRTIO=y
-CONFIG_9P_FS=y
+# 9P sengaja TIDAK diaktifkan: 9P_FS memilih NETFS_SUPPORT, dan fs/netfs di tree
+# ini tidak terkompilasi (netfs_modify_and_clear_rm_finfo undeclared).
+# CONFIG_9P_FS is not set
+# CONFIG_NET_9P is not set
 
 # --- konsol serial kvmtool (ttyS0) ------------------------------------------
 CONFIG_SERIAL_8250=y
