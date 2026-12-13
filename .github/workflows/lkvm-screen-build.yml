@@ -43,6 +43,11 @@ jobs:
           cd 6.18.52-VXTux-UMS512
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules
           strings arch/arm64/boot/Image | grep -m1 'Linux version'
+          # sigtramp vDSO harus offset asli (bukan 0): kalau 0, setiap handler sinyal
+          # userspace kembali ke header ELF vDSO -> SIGILL (bash/dinit mati signal 4).
+          grep -E 'vdso_offset_sigtramp' include/generated/vdso-offsets.h
+          grep -qE 'vdso_offset_sigtramp 0x0*[1-9a-fA-F]' include/generated/vdso-offsets.h
+          grep -q 'vdso_offset_##name' arch/arm64/include/asm/vdso.h || { echo '::error::VDSO_SYMBOL tidak memakai offset'; exit 1; }
       - name: modules_install (menandatangani modul) + kumpulkan
         run: |
           cd 6.18.52-VXTux-UMS512
