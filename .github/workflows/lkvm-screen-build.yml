@@ -1,0 +1,65 @@
+name: Build lkvm guest kernel (LKVM Screen)
+# Kernel GUEST lkvm (kvmtool di tablet) + vkms.ko bertanda tangan dari build
+# yang SAMA (MODVERSIONS + MODULE_SIG_FORCE: modul harus satu build dengan Image).
+on:
+  workflow_dispatch:
+  push:
+    branches: [lkvm-screen-vkms]
+jobs:
+  build-lkvm:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libncurses-dev flex bison bc libssl-dev libelf-dev cpio
+      - name: Config (device + enhanced + fragmen lkvm)
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          find scripts/ -type f -exec chmod +x {} +
+          cp .config .config.device
+          sed -i 's/\r$//' .config.device ../enhanced_config.cfg arch/arm64/configs/vxtux_618_lkvm.defconfig
+          scripts/kconfig/merge_config.sh -m -O . .config.device \
+            ../enhanced_config.cfg arch/arm64/configs/vxtux_618_lkvm.defconfig
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          rc=0
+          for s in CONFIG_VIRTIO_MMIO=y CONFIG_VIRTIO_BLK=y CONFIG_VIRTIO_NET=y \
+                   CONFIG_VIRTIO_VSOCKETS=y CONFIG_DRM_VKMS=m CONFIG_DRM_FBDEV_EMULATION=y \
+                   CONFIG_INPUT_UINPUT=y CONFIG_SERIAL_8250_CONSOLE=y CONFIG_SERIAL_OF_PLATFORM=y \
+                   CONFIG_EXT4_FS=y; do
+            grep -qx "$s" .config && echo "ok  $s" || { echo "::error::HILANG: $s"; rc=1; }
+          done
+          grep -E '^CONFIG_(LOCALVERSION|MODULE_SIG_HASH|MODULE_SIG_KEY|MODULE_SIG_FORCE|MODVERSIONS|INITRAMFS_SOURCE)=' .config
+          exit $rc
+      - name: Build Image + modules
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) Image modules
+          strings arch/arm64/boot/Image | grep -m1 'Linux version'
+      - name: modules_install (menandatangani modul) + kumpulkan
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH=/tmp/mods \
+            INSTALL_MOD_STRIP=1 modules_install
+          mkdir -p /tmp/out/Image_lkvmscreen.mods
+          cp arch/arm64/boot/Image /tmp/out/Image_lkvmscreen
+          cp .config /tmp/out/effective.config
+          V=$(find /tmp/mods -name vkms.ko | head -1)
+          test -n "$V"
+          cp "$V" /tmp/out/Image_lkvmscreen.mods/
+          tail -c 28 /tmp/out/Image_lkvmscreen.mods/vkms.ko | grep -q 'Module signature appended' \
+            && echo "vkms.ko bertanda tangan" || { echo "::error::vkms.ko tidak bertanda tangan"; exit 1; }
+          strings /tmp/out/Image_lkvmscreen.mods/vkms.ko | grep -m1 '^vermagic='
+          ls -lR /tmp/out
+      - name: Upload artefak lkvm-screen
+        uses: actions/upload-artifact@v4
+        with:
+          name: lkvm-screen-kernel
+          path: /tmp/out
+          if-no-files-found: error

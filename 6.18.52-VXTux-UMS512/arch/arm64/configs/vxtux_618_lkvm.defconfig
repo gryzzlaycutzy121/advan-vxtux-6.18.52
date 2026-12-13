@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# vxtux_618_lkvm.defconfig - FRAGMEN GUEST lkvm (kvmtool arm64) untuk
+# LKVM Viewer / LKVM Screen (2026-12-13).
+#
+# BUKAN pengganti vxtux_618_fragment.defconfig (produksi device). Di-merge di
+# atas .config device + enhanced_config.cfg oleh .github/workflows/lkvm-screen-build.yml.
+#
+# kvmtool arm64 memberi guest: virtio-mmio (default) / virtio-pci, UART 8250
+# (ns16550a via DT, console=ttyS0), GICv3, dan vhost-vsock (--vsock CID).
+# Build V17 device TIDAK punya VIRTIO_BLK/MMIO/NET, jadi Image V17 tidak bisa
+# boot root=/dev/vda di lkvm.
+
+# --- transport virtio ------------------------------------------------------
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_PCI_HOST_GENERIC=y
+
+# --- perangkat virtio kvmtool ----------------------------------------------
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_VIRTIO_CONSOLE=y
+CONFIG_VIRTIO_BALLOON=y
+CONFIG_HW_RANDOM_VIRTIO=y
+CONFIG_VIRTIO_INPUT=y
+CONFIG_NET_9P=y
+CONFIG_NET_9P_VIRTIO=y
+CONFIG_9P_FS=y
+
+# --- konsol serial kvmtool (ttyS0) ------------------------------------------
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_OF_PLATFORM=y
+
+# --- LKVM Screen ------------------------------------------------------------
+# vsock guest<->host: agen vxscreen (protokol LKS1, port 5910)
+CONFIG_VSOCKETS=y
+CONFIG_VIRTIO_VSOCKETS=y
+# layar virtual: /dev/dri/card0 + /dev/fb0. Modul: dimuat vxinit dari initrd.
+CONFIG_DRM=y
+CONFIG_DRM_KMS_HELPER=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_DRM_VKMS=m
+CONFIG_FRAMEBUFFER_CONSOLE=y
+# sentuhan + keyboard dari host lewat uinput
+CONFIG_INPUT_UINPUT=y
+CONFIG_INPUT_EVDEV=y
+
+# --- root & initrd ------------------------------------------------------------
+CONFIG_EXT4_FS=y
+CONFIG_DEVTMPFS=y
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_RD_GZIP=y
+# tanpa initramfs tertanam: initrd vxinit milik LKVM Viewer yang dipakai
+CONFIG_INITRAMFS_SOURCE=""
+CONFIG_CMDLINE=""
