@@ -29,7 +29,7 @@ jobs:
             ../enhanced_config.cfg arch/arm64/configs/vxtux_618_lkvm.defconfig
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           rc=0
-          for s in CONFIG_VIRTIO_MMIO=y CONFIG_VIRTIO_BLK=y CONFIG_VIRTIO_NET=y \
+          for s in "# CONFIG_VXTUX_LKFB is not set" "# CONFIG_VXTUX_BEACON is not set" "# CONFIG_VXTUX_FLIGHTREC is not set" CONFIG_VIRTIO_MMIO=y CONFIG_VIRTIO_BLK=y CONFIG_VIRTIO_NET=y \
                    CONFIG_VIRTIO_VSOCKETS=y CONFIG_DRM_VKMS=m CONFIG_DRM_FBDEV_EMULATION=y \
                    CONFIG_INPUT_UINPUT=y CONFIG_SERIAL_8250_CONSOLE=y CONFIG_SERIAL_OF_PLATFORM=y \
                    CONFIG_EXT4_FS=y; do

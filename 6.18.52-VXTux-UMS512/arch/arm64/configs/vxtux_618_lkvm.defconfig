@@ -57,3 +57,15 @@ CONFIG_RD_GZIP=y
 # tanpa initramfs tertanam: initrd vxinit milik LKVM Viewer yang dipakai
 CONFIG_INITRAMFS_SOURCE=""
 CONFIG_CMDLINE=""
+
+# --- diagnostik khusus tablet fisik: WAJIB mati di VM ----------------------
+# VXTUX_LKFB memakai __va(0x9e000000) (framebuffer LK) bila memremap ditolak.
+# Di tablet area itu di-memblock_reserve lewat vxtuxfb= dari LK; di VM lkvm
+# 0x9e000000 adalah RAM guest BIASA -> fbcon/beacon menimpa halaman milik
+# userspace -> proses mati SIGILL (bash, dinit scripted service: "signal 4").
+# FLIGHTREC menulis ke mmcblk0 yang tidak ada (WARN class_find_device).
+# CONFIG_VXTUX_LKFB is not set
+# CONFIG_VXTUX_BEACON is not set
+# CONFIG_VXTUX_INITTRACE is not set
+# CONFIG_VXTUX_FLIGHTREC is not set
+# CONFIG_VXTUX_BLDB is not set
