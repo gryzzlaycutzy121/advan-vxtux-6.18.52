@@ -23,6 +23,9 @@ jobs:
         run: |
           cd 6.18.52-VXTux-UMS512
           find scripts/ -type f -exec chmod +x {} +
+          # bit +x hilang di git untuk banyak *.sh (mis. arch/arm64/kernel/vdso/
+          # gen_vdso_offsets.sh -> vdso-offsets.h kosong -> sigtramp salah).
+          find . -name "*.sh" -type f -exec chmod +x {} +
           cp .config .config.device
           sed -i 's/\r$//' .config.device ../enhanced_config.cfg arch/arm64/configs/vxtux_618_lkvm.defconfig
           scripts/kconfig/merge_config.sh -m -O . .config.device \
