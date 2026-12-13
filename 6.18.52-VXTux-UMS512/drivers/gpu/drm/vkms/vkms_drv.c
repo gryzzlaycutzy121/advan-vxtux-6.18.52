@@ -80,7 +80,14 @@ static void vkms_atomic_commit_tail(struct drm_atomic_state *old_state)
 }
 
 static const struct drm_driver vkms_driver = {
-	.driver_features	= DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
+	/*
+	 * VXTux/LKVM: render node (renderD128) pada device yang sama dengan
+	 * card0. Mesa hanya mendaftarkan EGLDevice untuk device DRM yang punya
+	 * render node, dan Hyprland/aquamarine mencocokkan renderer lewat
+	 * EGLDevice itu; tanpa ini compositor gagal "Couldn't open a gbm fd".
+	 * Ioctl dumb tetap hanya di primary node (DRM core), aman.
+	 */
+	.driver_features	= DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM | DRIVER_RENDER,
 	.fops			= &vkms_driver_fops,
 	DRM_GEM_SHMEM_DRIVER_OPS,
 	DRM_FBDEV_SHMEM_DRIVER_OPS,
