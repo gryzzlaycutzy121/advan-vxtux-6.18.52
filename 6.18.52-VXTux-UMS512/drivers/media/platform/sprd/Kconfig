@@ -27,6 +27,18 @@ config MEDIA_SPRD_PIPELINE
 	  Camera pipeline glue for the Unisoc CSI/ISP block: device-camera
 	  (.dcam) node, MIPI CSI-2 receiver, CSI PHY and ISP front end.
 	
+config SPRD_CAMERA_ISP26
+	tristate "Unisoc DCAM/ISP 2.6 camera driver (UMS512, sprd_camera.ko)"
+	depends on MEDIA_SPRD && ARM64
+	depends on SPRD_IOMMU && DMA_SHARED_BUFFER
+	depends on SPRD_SENSOR
+	default n
+	help
+	  The real DCAM/ISP driver for the sharkl5pro (UMS512) camera block,
+	  ported from the GPL 5.4 vendor modules tree. Creates /dev/sprd_image
+	  for the camera HAL / vxcam. Buffers are dma-bufs mapped through
+	  sprd-iommu (unisoc,iommuvaul5p-dcam/-isp).
+
 source "drivers/media/platform/sprd/sensors/Kconfig"
 source "drivers/media/platform/sprd/vsp/Kconfig"
 source "drivers/media/platform/sprd/cpp/Kconfig"

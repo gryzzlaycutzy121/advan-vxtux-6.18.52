@@ -21,3 +21,6 @@ obj-$(CONFIG_SPRD_VSP)		+= vsp/
 # CPP (cpp@62800000). Descend hanya sekali; objek cpp/ dibangun oleh
 # Makefile di dalam direktori itu sendiri.
 obj-$(CONFIG_SPRD_CPP)		+= cpp/
+
+# DCAM/ISP 2.6 (sprd_camera.ko), ported from the vendor GPL modules tree.
+obj-$(CONFIG_SPRD_CAMERA_ISP26)	+= camera/

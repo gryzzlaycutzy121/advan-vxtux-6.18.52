@@ -998,6 +998,8 @@ CONFIG_SPRD_IMS_BRIDGE_TRANSIT=y
 # values in an earlier draft were invented and were caught by cross-checking
 # against the instruction stream; they are not in the committed headers.
 CONFIG_SPRD_SENSOR=y
+# DCAM/ISP 2.6 (dcam@62900000 sprd,sharkl5pro-cam): port GPL isp2.6, buffer dma-buf
+CONFIG_SPRD_CAMERA_ISP26=m
 
 # --- zram backend ---
 # CONFIG_ZRAM was already requested at line 152 and still did not reach

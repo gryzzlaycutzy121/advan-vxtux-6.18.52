@@ -13,6 +13,7 @@
 #include <linux/iommu.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/of_device.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
@@ -44,6 +45,9 @@
 #define SPRD_VAU_FIRST_VPN	0x1c
 #define SPRD_VAU_VPN_RANGE	0x20
 
+/* of_device_id.data of the vendor (camera) binding, see sprd_iommu_of_match */
+#define SPRD_IOMMU_VENDOR_BINDING	((void *)1)
+
 enum sprd_iommu_version {
 	SPRD_IOMMU_EX,
 	SPRD_IOMMU_VAU,
@@ -62,6 +66,12 @@ enum sprd_iommu_version {
  * @iommu: IOMMU core representation
  * @group: IOMMU group
  * @eb: gate clock which controls IOMMU access
+ * @hw_on: registers reachable. Always true for "sprd,iommu-v1". For the
+ *	   vendor (camera) binding the VAU block sits in the camsys power
+ *	   domain, which is off until the camera driver powers it; touching it
+ *	   then can hang the bus. So register access is skipped until the
+ *	   client calls sprd_iommu_restore() after power-on, which programs
+ *	   the whole state, and stops again at sprd_iommu_suspend().
  */
 struct sprd_iommu_device {
 	struct sprd_iommu_domain	*dom;
@@ -72,6 +82,7 @@ struct sprd_iommu_device {
 	struct device		*dev;
 	struct iommu_device	iommu;
 	struct clk		*eb;
+	bool			hw_on;
 };
 
 struct sprd_iommu_domain {
@@ -92,13 +103,14 @@ static struct sprd_iommu_domain *to_sprd_domain(struct iommu_domain *dom)
 static inline void
 sprd_iommu_write(struct sprd_iommu_device *sdev, unsigned int reg, u32 val)
 {
-	writel_relaxed(val, sdev->base + reg);
+	if (sdev->hw_on)
+		writel_relaxed(val, sdev->base + reg);
 }
 
 static inline u32
 sprd_iommu_read(struct sprd_iommu_device *sdev, unsigned int reg)
 {
-	return readl_relaxed(sdev->base + reg);
+	return sdev->hw_on ? readl_relaxed(sdev->base + reg) : 0;
 }
 
 static inline void
@@ -537,12 +549,53 @@ EXPORT_SYMBOL(sprd_iommu_attach_device);
  */
 int sprd_iommu_restore(struct device *dev)
 {
+	struct sprd_iommu_device *sdev;
+	struct sprd_iommu_domain *dom;
+
 	if (!dev || !iommu_get_domain_for_dev(dev))
 		return -ENODEV;
 
+	/*
+	 * Vendor (camera) binding: the client has just powered the camsys
+	 * domain, which lost every VAU register. Reprogram the page table
+	 * base, aperture and fault page, then enable translation -- the same
+	 * sequence as attach. The page table itself lives in DRAM and is
+	 * intact.
+	 */
+	sdev = dev_iommu_priv_get(dev);
+	if (sdev && !sdev->hw_on) {
+		sdev->hw_on = true;
+		dom = sdev->dom;
+		if (dom && dom->pgt_va) {
+			sprd_iommu_hw_en(sdev, false);
+			sprd_iommu_first_ppn(dom);
+			sprd_iommu_first_vpn(dom);
+			sprd_iommu_vpn_range(dom);
+			sprd_iommu_default_ppn(sdev);
+			sprd_iommu_hw_en(sdev, true);
+		}
+	}
 	return 0;
 }
 EXPORT_SYMBOL(sprd_iommu_restore);
+
+/*
+ * sprd_iommu_suspend() -- the client is about to power its domain off: stop
+ * touching the VAU registers until the next sprd_iommu_restore(). Mappings
+ * made meanwhile only update the DRAM page table, which restore picks up.
+ */
+int sprd_iommu_suspend(struct device *dev)
+{
+	struct sprd_iommu_device *sdev;
+
+	if (!dev || !iommu_get_domain_for_dev(dev))
+		return -ENODEV;
+	sdev = dev_iommu_priv_get(dev);
+	if (sdev && of_device_get_match_data(sdev->dev) == SPRD_IOMMU_VENDOR_BINDING)
+		sdev->hw_on = false;
+	return 0;
+}
+EXPORT_SYMBOL(sprd_iommu_suspend);
 
 
 static void sprd_iommu_sync(struct iommu_domain *domain,
@@ -610,8 +663,25 @@ static const struct iommu_ops sprd_iommu_ops = {
 	}
 };
 
+/*
+ * The stock UMS512 DT (vendor_boot, what LK hands us) describes the camera
+ * IOMMUs with the vendor 5.4 binding: reg[0] is the master block (DCAM/ISP
+ * registers, mapped by the camera driver itself) and reg[1] is the 0x80-byte
+ * VAU control block. The VAU register layout is the one this driver already
+ * drives (VERSION 0x0, CFG 0x4, UPDATE 0x8, FIRST_PPN 0x10, FIRST_VPN 0x1c,
+ * VPN_RANGE 0x20 -- same offsets as the vendor sprd_iommuvau_hal_register.h),
+ * so only the resource index differs. reg[1] is ioremapped without
+ * requesting the region because it lies inside the master's range.
+ *
+ * Only DCAM and ISP are listed: their driver (sprd_camera.ko) calls
+ * sprd_iommu_restore()/sprd_iommu_suspend() around camsys power, which this
+ * binding relies on. dispc/vsp/jpg/cpp/fd masters on this tree do not, and
+ * still program physical addresses; a translating domain would break them.
+ */
 static const struct of_device_id sprd_iommu_of_match[] = {
 	{ .compatible = "sprd,iommu-v1" },
+	{ .compatible = "unisoc,iommuvaul5p-dcam", .data = SPRD_IOMMU_VENDOR_BINDING },
+	{ .compatible = "unisoc,iommuvaul5p-isp", .data = SPRD_IOMMU_VENDOR_BINDING },
 	{ },
 };
 MODULE_DEVICE_TABLE(of, sprd_iommu_of_match);
@@ -653,7 +723,16 @@ static int sprd_iommu_probe(struct platform_device *pdev)
 	if (!sdev)
 		return -ENOMEM;
 
-	base = devm_platform_ioremap_resource(pdev, 0);
+	sdev->hw_on = of_device_get_match_data(dev) != SPRD_IOMMU_VENDOR_BINDING;
+	if (!sdev->hw_on) {
+		struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+
+		base = res ? devm_ioremap(dev, res->start, resource_size(res)) : NULL;
+		if (!base)
+			base = IOMEM_ERR_PTR(-ENXIO);
+	} else {
+		base = devm_platform_ioremap_resource(pdev, 0);
+	}
 	if (IS_ERR(base)) {
 		dev_err(dev, "Failed to get ioremap resource.\n");
 		return PTR_ERR(base);
@@ -680,7 +759,8 @@ static int sprd_iommu_probe(struct platform_device *pdev)
 	if (ret)
 		goto unregister_iommu;
 
-	ret = sprd_iommu_get_version(sdev);
+	/* vendor binding: VAU by definition ("iommuvau..."), and unreadable now */
+	ret = sdev->hw_on ? sprd_iommu_get_version(sdev) : SPRD_IOMMU_VAU;
 	if (ret < 0) {
 		dev_err(dev, "IOMMU version(%d) is invalid.\n", ret);
 		goto disable_clk;

@@ -131,6 +131,7 @@ int sprd_iommu_unmap(struct device *dev,
 int sprd_iommu_unmap_with_idx(struct device *dev,
 		struct sprd_iommu_unmap_data *data, int idx);
 int sprd_iommu_restore(struct device *dev);
+int sprd_iommu_suspend(struct device *dev);
 int sprd_iommu_set_cam_bypass(bool vaor_bp_en);
 #else
 int sprd_iommu_notifier_call_chain(void *data)
@@ -178,6 +179,11 @@ static inline int sprd_iommu_unmap_orphaned(struct sprd_iommu_unmap_data *data)
 static inline int sprd_iommu_restore(struct device *dev)
 {
 	return -ENODEV;
+}
+
+static inline int sprd_iommu_suspend(struct device *dev)
+{
+	return 0;
 }
 #endif
 
