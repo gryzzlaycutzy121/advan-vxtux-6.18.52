@@ -2681,3 +2681,110 @@ gpu_opp_table: opp-table {
 		reg = <0x1bf8 0x1bc0>;
 	};
 };
+
+/* ============================================================
+ * PARITAS DT vs STOK (2026-12-14): node yang terikat driver di
+ * kernel stok 5.4.210 (dibaca dari /sys/bus/platform/devices di
+ * perangkat), drivernya ADA di pohon 6.18, tetapi nodenya belum
+ * ada di DT kita. Nilai reg/irq/clock disalin dari DTB stok
+ * (donors/stock_initramfs/stock.dtb), phandle stok -> label 6.18:
+ *   0x08=apahb_gate 0x11=aonapb_gate 0x50=aon_clk 0x69=audcpahb_gate
+ *   0x05=ext_26m 0x2b=ext_32k 0x06=pll2
+ * ============================================================ */
+
+&soc {
+	/* stok: /soc/ap-ahb/dma-controller@20000000 -> drivers/dma/sprd-dma.c */
+	ap_dma: dma-controller@20000000 {
+		compatible = "sprd,sharkl5pro-dma", "sprd,sc9860-dma";
+		reg = <0x0 0x20000000 0x0 0x4000>;
+		interrupts = <GIC_SPI 24 IRQ_TYPE_LEVEL_HIGH>;
+		#dma-cells = <1>;
+		dma-channels = <28>;
+		clock-names = "enable";
+		clocks = <&apahb_gate CLK_DMA_PUB_EB>;
+	};
+
+	/* stok: /soc/agcp/dma-controller@33580000 (DMA audio, ashb opsional) */
+	agcp_dma: dma-controller@33580000 {
+		compatible = "sprd,sharkl5pro-dma", "sprd,sc9860-dma";
+		reg = <0x0 0x33580000 0x0 0x4000>;
+		interrupts = <GIC_SPI 180 IRQ_TYPE_LEVEL_HIGH>;
+		#dma-cells = <1>;
+		dma-channels = <32>;
+		clock-names = "enable", "ashb_eb";
+		clocks = <&audcpahb_gate CLK_AUDCP_DMA_AP_EB>,
+			 <&audcpahb_gate CLK_AUDCP_DMA_AP_ASHB_EB>;
+	};
+};
+
+&aon {
+	/* stok: timer@32050000 + suspend timer -> drivers/clocksource/timer-sprd.c */
+	aon_timer: timer@50000 {
+		compatible = "sprd,sharkl5Pro-timer", "sprd,sc9860-timer";
+		reg = <0x50000 0x20>;
+		interrupts = <GIC_SPI 71 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ext_32k>;
+	};
+
+	aon_suspend_timer: timer@50020 {
+		compatible = "sprd,sharkl5Pro-suspend-timer", "sprd,sc9860-suspend-timer";
+		reg = <0x50020 0x20>;
+		clocks = <&ext_32k>;
+	};
+
+	/* stok: pwm@32260000 "sprd,sharkl5pro-pwm"; driver 6.18 (pwm-sprd.c)
+	 * hanya mengenal "sprd,ums512-pwm" -> dipasang sebagai fallback. */
+	pwms: pwm@260000 {
+		compatible = "sprd,sharkl5pro-pwm", "sprd,ums512-pwm";
+		reg = <0x260000 0x10000>;
+		clock-names = "pwm0", "enable0", "pwm1", "enable1",
+			      "pwm2", "enable2";
+		clocks = <&aon_clk CLK_PWM0>, <&aonapb_gate CLK_PWM0_EB>,
+			 <&aon_clk CLK_PWM1>, <&aonapb_gate CLK_PWM1_EB>,
+			 <&aon_clk CLK_PWM2>, <&aonapb_gate CLK_PWM2_EB>;
+		assigned-clocks = <&aon_clk CLK_PWM0>, <&aon_clk CLK_PWM1>,
+				  <&aon_clk CLK_PWM2>;
+		assigned-clock-parents = <&ext_26m>, <&ext_26m>, <&ext_26m>;
+		#pwm-cells = <2>;
+	};
+
+	/* stok: watchdog@322f0000 -> drivers/watchdog/sprd_wdt_fiq.c; ini juga
+	 * yang dicari sprd_wdf ("get public api error in sprd_wdt -19"). */
+	ap_wdt: watchdog@2f0000 {
+		compatible = "sprd,wdt-r2p0-fiq";
+		reg = <0x2f0000 0x10000>;
+		interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
+		timeout-sec = <12>;
+		clock-names = "enable", "rtc_enable";
+		clocks = <&aonapb_gate CLK_APCPU_WDG_EB>,
+			 <&aonapb_gate CLK_AC_WDG_RTC_EB>;
+	};
+};
+
+&sc2730_pmic {
+	/* stok: pmic@0/watchdog@40 -> drivers/watchdog/sprd_pmic_wdt.c */
+	pmic_wdt: watchdog@40 {
+		compatible = "sprd,sc2730-wdt", "sprd,sc27xx-wdt";
+		reg = <0x40>;
+	};
+};
+
+/* stok: fgu@c00 aktif. Di sini sebelumnya disabled, padahal
+ * charger-manager menunggu psy "sc27xx-fgu" (defer permanen). */
+&pmic_fgu {
+	monitored-battery = <&bat>;
+	status = "okay";
+};
+
+/* CoreSight: setelah bus AMBA dipulihkan, ETM benar-benar diprobe. Stok
+ * memberi tiap ETM clock CSSYS (parent TWPLL_512M); tanpa itu akses register
+ * debug bisa menggantung. atclk adalah clock opsional yang dinyalakan etm4x. */
+&etm0 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk";
+	assigned-clocks = <&aon_clk CLK_CSSYS>; assigned-clock-parents = <&pll2 CLK_TWPLL_512M>; };
+&etm1 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm2 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm3 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm4 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm5 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm6 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };
+&etm7 { clocks = <&ext_26m>, <&aon_clk CLK_CSSYS>; clock-names = "apb_pclk", "atclk"; };

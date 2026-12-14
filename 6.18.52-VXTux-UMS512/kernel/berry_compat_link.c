@@ -40,8 +40,7 @@ void *kzalloc_flex(size_t size, gfp_t flags)
 }
 EXPORT_SYMBOL_GPL(kzalloc_flex);
 
-/* ====== amba_bustype: drivers/amba/ is an empty stub in VXTux 6.18 ====== */
-const struct bus_type amba_bustype = {
-	.name		= "amba",
-};
-EXPORT_SYMBOL_GPL(amba_bustype);
+/* amba_bustype: provided again by drivers/amba/bus.c (upstream v6.18).
+ * The old stub here only gave the symbol a name; with CONFIG_ARM_AMBA unset
+ * every amba_driver_register() returned -EINVAL (CoreSight tmc/funnel/
+ * replicator/etm4x/stm failed to register at boot). */
