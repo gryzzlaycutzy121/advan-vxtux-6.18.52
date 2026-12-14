@@ -8,6 +8,8 @@
 //           Android): superblock ext4 dipindai per 1 MiB, lalu dipasang lewat
 //           loop dengan offset + sizelimit (metadata LP Android tidak diubah);
 //        b. di partisi lain mana pun (mmcblk*, sd* = flashdisk USB OTG).
+//      Mode super penuh: bila super sendiri ext4 VXTUX_ROOT sejak offset 0,
+//      langsung di-mount tanpa loop dan area log ujung super tidak disentuh.
 //   2. Mount RW, tulis laporan boot (+ dmesg initramfs) ke
 //      /var/log/vxtux-initramfs.log di rootfs, lalu switch_root ke dinit.
 //   3. Kalau rootfs TIDAK ditemukan: tulis laporan ke area log 4 MiB di ujung
@@ -250,6 +252,14 @@ static int root_in_super(const char *super, char *rootdev, size_t len)
 	if (fd < 0)
 		return -1;
 	size = dev_size(fd);
+	/* mode super penuh: seluruh super = ext4 VXTUX_ROOT, tanpa Android */
+	if (ext4_root_at(fd, 0, &fs)) {
+		close(fd);
+		both_fmt("  %s: seluruh super = %s (%llu MiB)\n", super, ROOT_LABEL,
+			 (unsigned long long)(fs / MIB));
+		snprintf(rootdev, len, "%s", super);
+		return try_mount(super);
+	}
 	both_fmt("  super %s: %llu MiB, memindai superblock ext4 per 1 MiB\n",
 		 super, (unsigned long long)(size / MIB));
 	for (off = MIB; off + 2 * MIB <= size; off += MIB) {
@@ -343,12 +353,23 @@ struct vxbk {
 
 static void write_logarea(const char *super)
 {
-	int fd = open(super, O_WRONLY);
+	int fd = open(super, O_RDWR);
 	uint64_t size;
 
 	if (fd < 0)
 		return;
 	size = dev_size(fd);
+	{
+		unsigned char mg[2];
+
+		/* super berisi ext4 sejak offset 0 (mode super penuh): ujungnya
+		 * milik filesystem, jangan ditimpa */
+		if (pread(fd, mg, 2, 1024 + 0x38) == 2 && mg[0] == 0x53 && mg[1] == 0xEF) {
+			close(fd);
+			both("VXTUX: super berisi ext4, area log tidak ditulis\n");
+			return;
+		}
+	}
 	if (size > LOGAREA_SIZE && report_len < LOGAREA_SIZE - 4096) {
 		pwrite(fd, report, report_len + 1, (off_t)(size - LOGAREA_SIZE + 4096));
 		fsync(fd);
