@@ -2,29 +2,33 @@
 //
 // /vxtux/init -- init statis arm64 untuk initramfs BAWAAN kernel Artix UMS512.
 //
-// Kenapa ada: kernel 6.18 di tablet ini tidak punya UART yang bisa dibaca
-// (earlycon lama menunjuk 0x71400000 = kontroler eMMC, bukan UART) dan tidak
-// punya console=tty0, jadi setiap kegagalan boot tampak "diam di logo".
+// Tugas (2026-12-14, desain ulang):
+//   1. Cari rootfs ext4 berlabel VXTUX_ROOT secara OTOMATIS:
+//        a. di dalam partisi `super` (ruang kosong setelah partisi logis
+//           Android): superblock ext4 dipindai per 1 MiB, lalu dipasang lewat
+//           loop dengan offset + sizelimit (metadata LP Android tidak diubah);
+//        b. di partisi lain mana pun (mmcblk*, sd* = flashdisk USB OTG).
+//   2. Mount RW, tulis laporan boot (+ dmesg initramfs) ke
+//      /var/log/vxtux-initramfs.log di rootfs, lalu switch_root ke dinit.
+//   3. Kalau rootfs TIDAK ditemukan: tulis laporan ke area log 4 MiB di ujung
+//      `super`, lalu FAILSAFE kembali ke Android: salinan boot Android di
+//      `boot_b` (diverifikasi CRC32 dari penanda VXBK1 di area log) ditulis ke
+//      `boot_a`, lalu reboot.
 //
-// Init ini melakukan tiga hal, semuanya tanpa userspace lain:
-//   1. mencatat SELURUH isi ring buffer kernel (klogctl READ_ALL) + hasil
-//      pemeriksaan partisi ke partisi `cache` (100 MiB, tidak dipakai Artix)
-//      supaya bisa di-dump lewat spd_dump tanpa perlu UART/layar;
-//   2. mencetak ringkasan yang sama ke /dev/console (fbcon -> panel) supaya
-//      kelihatan di layar kalau DRM/panel hidup;
-//   3. mencari partisi root ext4 (super) dengan memeriksa superblock tiap
-//      partisi mmcblk0p*, mount, lalu chroot + exec /sbin/init.
-//
-// Kalau root tidak ditemukan: laporan tetap ditulis, pesan tetap dicetak,
-// lalu init tidur (bukan panic) supaya layar tidak berkedip.
+// Init lama menulis laporan mentah ke partisi `cache` (offset 4 MiB) dan
+// cmdline memakai pstore_blk di partisi yang sama, padahal Android me-mount
+// /cache sebagai ext4: setiap boot Linux merusaknya. Keduanya dihapus.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/loop.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/klog.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
@@ -33,18 +37,15 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
-#define CACHE_BLOCKS_1K 102400   /* partisi cache = 100 MiB -> 102400 KiB */
+#define ROOT_LABEL     "VXTUX_ROOT"
+#define MIB            (1024ULL * 1024ULL)
+#define LOGAREA_SIZE   (4 * MIB)          /* ujung super: penanda + laporan */
 #define LOG_MAX        (1024 * 1024)
 #define REPORT_MAX     (2 * 1024 * 1024)
-/*
- * Laporan DITULIS DI SINI, bukan offset 0: pstore/blk (CONFIG_PSTORE_BLK,
- * best_effort) memakai awal partisi yang sama untuk catatan console/kmsg
- * sehingga menimpa laporan (atau sebaliknya).  4 MiB jauh di luar zona
- * pstore (~512 KiB) dan masih jauh di bawah 100 MiB partisi cache.
- */
-#define REPORT_OFFSET  (4 * 1024 * 1024)
+#define WAIT_SUPER_S   20                 /* tunggu eMMC/USB muncul */
+#define FAILSAFE_S     30                 /* jeda sebelum kembali ke Android */
 
-static char *report;             /* kumpulan teks yang ditulis ke cache */
+static char *report;
 static size_t report_len;
 static int console_fd = -1;
 
@@ -56,34 +57,15 @@ static void con(const char *s)
 		write(console_fd, s, strlen(s));
 }
 
-static void con_fmt(const char *fmt, ...)
-{
-	char b[1024];
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(b, sizeof b, fmt, ap);
-	va_end(ap);
-	con(b);
-}
-
-/* tambahkan ke laporan (yang akan ditulis ke partisi cache) */
 static void rep(const char *s)
 {
 	size_t n = strlen(s);
+
 	if (!report || report_len + n >= REPORT_MAX)
 		return;
 	memcpy(report + report_len, s, n);
 	report_len += n;
-}
-
-static void rep_fmt(const char *fmt, ...)
-{
-	char b[1024];
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(b, sizeof b, fmt, ap);
-	va_end(ap);
-	rep(b);
+	report[report_len] = 0;
 }
 
 static void both(const char *s)
@@ -96,37 +78,14 @@ static void both_fmt(const char *fmt, ...)
 {
 	char b[1024];
 	va_list ap;
+
 	va_start(ap, fmt);
 	vsnprintf(b, sizeof b, fmt, ap);
 	va_end(ap);
 	both(b);
 }
 
-/* salin isi berkas teks ke laporan + console (dipotong) */
-static void dump_file(const char *path, int to_console)
-{
-	int fd = open(path, O_RDONLY);
-	char buf[4096];
-	ssize_t n;
-
-	if (fd < 0) {
-		both_fmt("  (%s: %s)\n", path, strerror(errno));
-		return;
-	}
-	while ((n = read(fd, buf, sizeof buf)) > 0) {
-		if (report_len + (size_t)n < REPORT_MAX) {
-			memcpy(report + report_len, buf, n);
-			report_len += n;
-		}
-		if (to_console)
-			write(console_fd, buf, n);
-	}
-	close(fd);
-}
-
-/* ---------- ring buffer kernel ---------- */
-
-static void dump_kernel_log(int to_console)
+static void rep_dmesg(void)
 {
 	char *b = malloc(LOG_MAX);
 	int n;
@@ -134,386 +93,430 @@ static void dump_kernel_log(int to_console)
 	if (!b)
 		return;
 	n = klogctl(3 /* SYSLOG_ACTION_READ_ALL */, b, LOG_MAX - 1);
-	if (n <= 0) {
-		both_fmt("  (klogctl failed: %s)\n", strerror(errno));
-		free(b);
-		return;
-	}
-	b[n] = 0;
-	rep("----- dmesg (kernel ring buffer, from the start) -----\n");
-	rep(b);
-	if (b[n - 1] != '\n')
-		rep("\n");
-	rep("----- end of dmesg -----\n");
-
-	if (to_console) {
-		/* di panel cukup 60 baris terakhir */
-		char *p = b + n, *q = b;
-		int lines = 0;
-		while (p > b && lines < 60) {
-			if (*--p == '\n')
-				lines++;
-		}
-		if (p > b)
-			q = p + 1;
-		con("\n----- last 60 dmesg lines -----\n");
-		con(q);
-		con("\n----- akhir dmesg -----\n");
+	if (n > 0) {
+		b[n] = 0;
+		rep("----- dmesg (initramfs) -----\n");
+		rep(b);
+		rep("\n----- akhir dmesg -----\n");
 	}
 	free(b);
 }
 
-/* ---------- partisi ---------- */
+/* ---------- blok & partisi ---------- */
 
-struct part {
-	char name[64];
-	unsigned long blocks;   /* dalam KiB */
-};
-
-static int list_partitions(struct part *out, int max)
+/* nama partisi GPT dari /sys/class/block/<dev>/uevent (PARTNAME=...) */
+static int partname_of(const char *dev, char *out, size_t len)
 {
-	FILE *f = fopen("/proc/partitions", "r");
-	char line[256];
-	int n = 0;
-
-	if (!f)
-		return -1;
-	while (fgets(line, sizeof line, f) && n < max) {
-		unsigned major, minor;
-		unsigned long blocks;
-		char name[64];
-
-		if (sscanf(line, " %u %u %lu %63s", &major, &minor, &blocks,
-			   name) != 4)
-			continue;
-		snprintf(out[n].name, sizeof out[n].name, "%s", name);
-		out[n].blocks = blocks;
-		n++;
-	}
-	fclose(f);
-	return n;
-}
-
-static int is_ext4(const char *dev)
-{
-	unsigned char sb[2];
-	int fd = open(dev, O_RDONLY);
+	char p[256], line[256];
+	FILE *f;
 	int ok = 0;
 
-	if (fd < 0)
+	snprintf(p, sizeof p, "/sys/class/block/%s/uevent", dev);
+	f = fopen(p, "r");
+	if (!f)
 		return 0;
-	/* ext4 superblock magic 0xEF53 ada di offset 1024 + 0x38 */
-	if (pread(fd, sb, 2, 1024 + 0x38) == 2)
-		ok = (sb[0] == 0x53 && sb[1] == 0xEF);
-	close(fd);
+	while (fgets(line, sizeof line, f)) {
+		if (!strncmp(line, "PARTNAME=", 9)) {
+			snprintf(out, len, "%s", line + 9);
+			out[strcspn(out, "\n")] = 0;
+			ok = 1;
+			break;
+		}
+	}
+	fclose(f);
 	return ok;
 }
 
-static void mkdir_p(const char *p)
+/* cari /dev/<x> yang PARTNAME-nya = name; 1 = ketemu */
+static int find_by_partname(const char *name, char *dev, size_t len)
 {
-	mkdir(p, 0755);
+	DIR *d = opendir("/sys/class/block");
+	struct dirent *e;
+	char pn[64];
+	int ok = 0;
+
+	if (!d)
+		return 0;
+	while (!ok && (e = readdir(d)) != NULL) {
+		if (e->d_name[0] == '.')
+			continue;
+		if (partname_of(e->d_name, pn, sizeof pn) && !strcmp(pn, name)) {
+			snprintf(dev, len, "/dev/%s", e->d_name);
+			ok = 1;
+		}
+	}
+	closedir(d);
+	return ok;
+}
+
+static uint64_t dev_size(int fd)
+{
+	off_t end = lseek(fd, 0, SEEK_END);
+
+	return end > 0 ? (uint64_t)end : 0;
 }
 
 /*
- * pstore -> layar + laporan (2026-10-27)
- * ----------------------------------------
- * Kernel memakai CONFIG_PSTORE + PSTORE_BLK (/dev/mmcblk0p49 = partisi
- * cache, sesuai dmesg stok 5.4: "mmcblk0p49" 112 kemunculan) +
- * PSTORE_CONSOLE.  Catatan console/kmsg boot SEBELUMNYA (termasuk teks
- * panic) tersimpan di sana; dengan `pstore_blk.best_effort=1` di cmdline
- * backend benar-benar menulis (tanpa flag itu pstore_blk init batal di
- * __best_effort_init).
- *
- * Fungsi ini MEMBACA-nya kembali: mount -t pstore lalu cetak console-* dan
- * dmesg-* ke /dev/console (fbcon -> panel) dan ke laporan cache.  Dengan
- * begitu walau boot kali ini berantakan, jejak boot sebelumnya tetap
- * kelihatan di layar tanpa perlu dump ulang.
+ * Superblock ext4 di offset `base`: 1 bila magic 0xEF53 dan label = ROOT_LABEL.
+ * *fs_bytes = ukuran filesystem (blok * ukuran blok).
  */
-static void dump_pstore(void)
+static int ext4_root_at(int fd, uint64_t base, uint64_t *fs_bytes)
 {
-	DIR *d;
-	struct dirent *e;
-	int n = 0;
+	unsigned char sb[1024];
+	uint32_t lo, hi = 0, log_bs, incompat;
+	uint64_t blocks;
 
-	mkdir_p("/sys/fs");
-	mkdir_p("/sys/fs/pstore");
-	if (mount("pstore", "/sys/fs/pstore", "pstore", 0, "") != 0) {
-		both_fmt("VXTUX-STEP: mount pstore failed: %s\n",
-			 strerror(errno));
-		return;
-	}
-
-	both("VXTUX-STEP: 2c/5 pstore records from the previous boot\n");
-	d = opendir("/sys/fs/pstore");
-	if (!d) {
-		both_fmt("  (cannot open /sys/fs/pstore: %s)\n",
-			 strerror(errno));
-		umount("/sys/fs/pstore");
-		return;
-	}
-	while ((e = readdir(d)) != NULL) {
-		char path[256];
-		int fd, budget = 8192;
-		char buf[512];
-		ssize_t r;
-
-		if (e->d_name[0] == '.')
-			continue;
-		if (!strstr(e->d_name, "console") &&
-		    !strstr(e->d_name, "dmesg"))
-			continue;
-		snprintf(path, sizeof path, "/sys/fs/pstore/%s", e->d_name);
-		both_fmt("  --- pstore %s ---\n", e->d_name);
-		fd = open(path, O_RDONLY);
-		if (fd < 0) {
-			both_fmt("    (cannot open: %s)\n", strerror(errno));
-			continue;
-		}
-		n++;
-		/* laporan: seluruh isi; layar: 8 KiB pertama supaya fbcon
-		 * tidak terusir oleh ratusan KiB catatan lama */
-		while ((r = read(fd, buf, sizeof buf)) > 0) {
-			if (report_len + (size_t)r < REPORT_MAX) {
-				memcpy(report + report_len, buf, r);
-				report_len += (size_t)r;
-			}
-			if (budget > 0) {
-				int w = r > budget ? budget : (int)r;
-				write(console_fd, buf, w);
-				budget -= w;
-			}
-		}
-		close(fd);
-		if (report && report_len && report[report_len - 1] != '\n')
-			rep("\n");
-	}
-	closedir(d);
-	if (!n)
-		both("  (pstore empty -- the backend has never written)\n");
-	umount("/sys/fs/pstore");
-}
-
-/* tulis laporan ke satu node blok; 1 = berhasil */
-static int write_report_to(const char *dev)
-{
-	int fd = open(dev, O_WRONLY);
-
-	if (fd < 0) {
-		rep_fmt("  (open %s: %s)\n", dev, strerror(errno));
+	if (pread(fd, sb, sizeof sb, (off_t)(base + 1024)) != (ssize_t)sizeof sb)
 		return 0;
-	}
-	if (pwrite(fd, report, report_len, REPORT_OFFSET) !=
-	    (ssize_t)report_len) {
-		both_fmt("VXTUX-STEP: short write to %s: %s\n", dev,
-			 strerror(errno));
-		close(fd);
+	if (sb[0x38] != 0x53 || sb[0x39] != 0xEF)
 		return 0;
-	}
-	both_fmt("VXTUX-STEP: OK %zu bytes at %s (offset 0x%x)\n",
-		 report_len, dev, REPORT_OFFSET);
-	fsync(fd);
-	close(fd);
+	if (strncmp((const char *)sb + 0x78, ROOT_LABEL, 16) != 0)
+		return 0;
+	memcpy(&lo, sb + 0x04, 4);
+	memcpy(&log_bs, sb + 0x18, 4);
+	memcpy(&incompat, sb + 0x60, 4);
+	if (incompat & 0x80)            /* INCOMPAT_64BIT */
+		memcpy(&hi, sb + 0x150, 4);
+	blocks = ((uint64_t)hi << 32) | lo;
+	if (log_bs > 6)
+		return 0;
+	*fs_bytes = blocks * (1024ULL << log_bs);
 	return 1;
 }
 
-/* tulis laporan ke partisi cache (100 MiB, tidak dipakai Artix).
- * Fallback: nama perangkat tetap mmcblk0p49 (tabel partisi stok, cache =
- * partisi ke-48 -> p49) supaya laporan tetap tersimpan walau
- * /proc/partitions tidak sempat terbaca penuh. */
-static void write_report_to_cache(const struct part *parts, int np)
+/* pasang /dev/<super> mulai offset sebagai loop; isi loopdev */
+static int setup_loop(const char *backing, uint64_t off, uint64_t size,
+		      char *loopdev, size_t len)
 {
-	int i, ok = 0;
+	struct loop_config cfg;
+	int ctl, n, bfd, lfd;
 
-	for (i = 0; i < np && !ok; i++) {
-		char dev[96];
-
-		if (parts[i].blocks != CACHE_BLOCKS_1K)
-			continue;
-		snprintf(dev, sizeof dev, "/dev/%s", parts[i].name);
-		both_fmt("\nVXTUX-STEP: writing report to %s\n", dev);
-		ok = write_report_to(dev);
+	ctl = open("/dev/loop-control", O_RDWR);
+	if (ctl < 0) {
+		both_fmt("  loop-control: %s\n", strerror(errno));
+		return -1;
 	}
-	if (!ok) {
-		static const char *cand[] = { "/dev/mmcblk0p49",
-					      "/dev/mmcblk0p48", NULL };
-		both("VXTUX-STEP: cache not found by size, trying fixed names\n");
-		for (i = 0; cand[i] && !ok; i++)
-			ok = write_report_to(cand[i]);
+	n = ioctl(ctl, LOOP_CTL_GET_FREE);
+	close(ctl);
+	if (n < 0) {
+		both_fmt("  LOOP_CTL_GET_FREE: %s\n", strerror(errno));
+		return -1;
 	}
-	if (!ok)
-		both("VXTUX-STEP: FAILED to write the report anywhere\n");
+	snprintf(loopdev, len, "/dev/loop%d", n);
+	bfd = open(backing, O_RDWR);
+	lfd = open(loopdev, O_RDWR);
+	if (bfd < 0 || lfd < 0) {
+		both_fmt("  open %s/%s: %s\n", backing, loopdev, strerror(errno));
+		return -1;
+	}
+	memset(&cfg, 0, sizeof cfg);
+	cfg.fd = bfd;
+	cfg.info.lo_offset = off;
+	cfg.info.lo_sizelimit = size;
+	snprintf((char *)cfg.info.lo_file_name, LO_NAME_SIZE, "%s", backing);
+	if (ioctl(lfd, LOOP_CONFIGURE, &cfg) < 0) {
+		both_fmt("  LOOP_CONFIGURE: %s\n", strerror(errno));
+		close(bfd);
+		close(lfd);
+		return -1;
+	}
+	close(bfd);
+	close(lfd);
+	return 0;
 }
 
-/* ---------- cari + pasang root ---------- */
-
-static int find_and_mount_root(const struct part *parts, int np, char *rootdev,
-			       size_t rootdev_len)
+static int try_mount(const char *dev)
 {
-	int i;
+	mkdir("/newroot", 0755);
+	if (mount(dev, "/newroot", "ext4", 0, "") != 0) {
+		both_fmt("  mount %s: %s\n", dev, strerror(errno));
+		return -1;
+	}
+	if (access("/newroot/sbin/init", F_OK) == 0 ||
+	    access("/newroot/init", F_OK) == 0 ||
+	    access("/newroot/usr/bin/dinit", F_OK) == 0)
+		return 0;
+	both_fmt("  %s ter-mount tapi tidak ada init\n", dev);
+	umount("/newroot");
+	return -1;
+}
 
-	mkdir_p("/newroot");
-	for (i = 0; i < np; i++) {
+/* a. rootfs di ruang kosong super */
+static int root_in_super(const char *super, char *rootdev, size_t len)
+{
+	int fd = open(super, O_RDONLY);
+	uint64_t size, off, fs;
+
+	if (fd < 0)
+		return -1;
+	size = dev_size(fd);
+	both_fmt("  super %s: %llu MiB, memindai superblock ext4 per 1 MiB\n",
+		 super, (unsigned long long)(size / MIB));
+	for (off = MIB; off + 2 * MIB <= size; off += MIB) {
+		if (!ext4_root_at(fd, off, &fs))
+			continue;
+		close(fd);
+		both_fmt("  %s ditemukan di offset %llu MiB, ukuran fs %llu MiB\n",
+			 ROOT_LABEL, (unsigned long long)(off / MIB),
+			 (unsigned long long)(fs / MIB));
+		if (off + fs > size - LOGAREA_SIZE) {
+			both("  fs menabrak area log ujung super: ditolak\n");
+			return -1;
+		}
+		if (setup_loop(super, off, fs, rootdev, len) != 0)
+			return -1;
+		return try_mount(rootdev);
+	}
+	close(fd);
+	both("  tidak ada rootfs di super\n");
+	return -1;
+}
+
+/* b. partisi lain / flashdisk USB berlabel VXTUX_ROOT */
+static int root_on_partition(char *rootdev, size_t len)
+{
+	DIR *d = opendir("/sys/class/block");
+	struct dirent *e;
+	uint64_t fs;
+	int rc = -1;
+
+	if (!d)
+		return -1;
+	while ((e = readdir(d)) != NULL) {
 		char dev[96];
+		int fd;
 
-		if (!strstr(parts[i].name, "mmcblk") ||
-		    !strchr(parts[i].name, 'p'))
+		if (strncmp(e->d_name, "mmcblk", 6) && strncmp(e->d_name, "sd", 2))
 			continue;
-		if (parts[i].blocks < 1024 * 1024)   /* < 1 GiB: bukan rootfs */
+		snprintf(dev, sizeof dev, "/dev/%s", e->d_name);
+		fd = open(dev, O_RDONLY);
+		if (fd < 0)
 			continue;
-		snprintf(dev, sizeof dev, "/dev/%s", parts[i].name);
-		if (!is_ext4(dev)) {
-			rep_fmt("  %-16s %8lu KiB  not ext4\n",
-				parts[i].name, parts[i].blocks);
+		if (ext4_root_at(fd, 0, &fs)) {
+			close(fd);
+			both_fmt("  %s berlabel %s\n", dev, ROOT_LABEL);
+			if (try_mount(dev) == 0) {
+				snprintf(rootdev, len, "%s", dev);
+				rc = 0;
+				break;
+			}
 			continue;
 		}
-		rep_fmt("  %-16s %8lu KiB  ext4 -> trying mount\n",
-			parts[i].name, parts[i].blocks);
-		if (mount(dev, "/newroot", "ext4", 0, "") == 0) {
-			if (access("/newroot/sbin/init", X_OK) == 0) {
-				snprintf(rootdev, rootdev_len, "%s", dev);
-				return 0;
-			}
-			rep_fmt("  %s mounted but /sbin/init is missing\n",
-				parts[i].name);
-			umount("/newroot");
-		} else {
-			rep_fmt("  mount %s failed: %s\n", parts[i].name,
-				strerror(errno));
+		close(fd);
+	}
+	closedir(d);
+	return rc;
+}
+
+/* ---------- area log + failsafe ---------- */
+
+static uint32_t crc32_buf(uint32_t c, const unsigned char *p, size_t n)
+{
+	static uint32_t t[256];
+	size_t i;
+
+	if (!t[1]) {
+		for (i = 0; i < 256; i++) {
+			uint32_t v = (uint32_t)i;
+			int k;
+
+			for (k = 0; k < 8; k++)
+				v = (v & 1) ? 0xEDB88320u ^ (v >> 1) : v >> 1;
+			t[i] = v;
 		}
 	}
-	return -1;
+	c = ~c;
+	while (n--)
+		c = t[(c ^ *p++) & 0xff] ^ (c >> 8);
+	return ~c;
+}
+
+/*
+ * Penanda di awal area log (ditulis skrip vxboot dari Android):
+ *   "VXBK1\0\0\0"  u64 ukuran_boot  u32 crc32_boot_b
+ */
+struct vxbk {
+	char magic[8];
+	uint64_t size;
+	uint32_t crc;
+} __attribute__((packed));
+
+static void write_logarea(const char *super)
+{
+	int fd = open(super, O_WRONLY);
+	uint64_t size;
+
+	if (fd < 0)
+		return;
+	size = dev_size(fd);
+	if (size > LOGAREA_SIZE && report_len < LOGAREA_SIZE - 4096) {
+		pwrite(fd, report, report_len + 1, (off_t)(size - LOGAREA_SIZE + 4096));
+		fsync(fd);
+		both("VXTUX: laporan ditulis ke area log ujung super\n");
+	}
+	close(fd);
+}
+
+static void failsafe_android(const char *super)
+{
+	char boot_a[96], boot_b[96];
+	struct vxbk m;
+	unsigned char *buf;
+	uint64_t size, done;
+	uint32_t crc = 0;
+	int sfd, bfd, afd;
+
+	if (!super[0] || !find_by_partname("boot_a", boot_a, sizeof boot_a) ||
+	    !find_by_partname("boot_b", boot_b, sizeof boot_b)) {
+		both("FAILSAFE: partisi boot tidak ditemukan, berhenti di sini\n");
+		return;
+	}
+	sfd = open(super, O_RDONLY);
+	if (sfd < 0)
+		return;
+	size = dev_size(sfd);
+	if (pread(sfd, &m, sizeof m, (off_t)(size - LOGAREA_SIZE)) != sizeof m ||
+	    memcmp(m.magic, "VXBK1", 6) != 0 || m.size == 0 || m.size > 256 * MIB) {
+		close(sfd);
+		both("FAILSAFE: penanda VXBK1 tidak ada, tidak berani menulis boot_a\n");
+		return;
+	}
+	close(sfd);
+
+	bfd = open(boot_b, O_RDONLY);
+	buf = malloc(MIB);
+	if (bfd < 0 || !buf)
+		return;
+	for (done = 0; done < m.size; done += MIB) {
+		size_t n = m.size - done < MIB ? (size_t)(m.size - done) : MIB;
+
+		if (pread(bfd, buf, n, (off_t)done) != (ssize_t)n)
+			break;
+		crc = crc32_buf(crc, buf, n);
+	}
+	if (crc != m.crc) {
+		both_fmt("FAILSAFE: CRC boot_b %08x != penanda %08x, dibatalkan\n",
+			 crc, m.crc);
+		close(bfd);
+		free(buf);
+		return;
+	}
+	both_fmt("FAILSAFE: boot_b cocok (CRC %08x). %d detik lagi boot_a "
+		 "dipulihkan ke Android dan tablet reboot.\n", crc, FAILSAFE_S);
+	sleep(FAILSAFE_S);
+	afd = open(boot_a, O_WRONLY);
+	if (afd < 0) {
+		close(bfd);
+		free(buf);
+		return;
+	}
+	for (done = 0; done < m.size; done += MIB) {
+		size_t n = m.size - done < MIB ? (size_t)(m.size - done) : MIB;
+
+		if (pread(bfd, buf, n, (off_t)done) != (ssize_t)n ||
+		    pwrite(afd, buf, n, (off_t)done) != (ssize_t)n) {
+			both("FAILSAFE: tulis boot_a GAGAL\n");
+			break;
+		}
+	}
+	fsync(afd);
+	close(afd);
+	close(bfd);
+	free(buf);
+	sync();
+	both("FAILSAFE: selesai, reboot ke Android\n");
+	sleep(2);
+	reboot(RB_AUTOBOOT);
+}
+
+/* ---------- switch_root ---------- */
+
+static void save_report_in_root(void)
+{
+	int fd;
+
+	mkdir("/newroot/var", 0755);
+	mkdir("/newroot/var/log", 0755);
+	fd = open("/newroot/var/log/vxtux-initramfs.log",
+		  O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd >= 0) {
+		write(fd, report, report_len);
+		fsync(fd);
+		close(fd);
+	}
 }
 
 static void switch_root_and_exec(void)
 {
-	mkdir_p("/newroot/dev");
-	mkdir_p("/newroot/proc");
-	mkdir_p("/newroot/sys");
-	mkdir_p("/newroot/tmp");
-
-	/* pindahkan mount ke root baru supaya dinit melihat /dev, /proc, /sys */
-	mount(NULL, "/newroot/dev", NULL, MS_MOVE, NULL);
-	mount(NULL, "/newroot/proc", NULL, MS_MOVE, NULL);
-	mount(NULL, "/newroot/sys", NULL, MS_MOVE, NULL);
-
-	if (chroot("/newroot") != 0) {
-		both_fmt("VXTUX-STEP: chroot failed: %s\n", strerror(errno));
-		return;
-	}
-	if (chdir("/") != 0)
-		;
-
-	/* Artix (proot-distro) memakai dinit, BUKAN sysvinit/upstart:
-	 *   /init          -> skel dinit (exec dinit-init / dinit-initramfs)
-	 *   /bin/dinit-run -> launcher dinit khas Artix
-	 *   /sbin/init     -> symlink -> dinit (fallback systemd/gentoo)
-	 * Urutan ini penting: coba /init dulu (paling autentik), lalu dinit-run,
-	 * baru /sbin/init + /bin/sh.  Bug sebelumnya: hanya /sbin/init + /bin/sh,
-	 * padahal /sbin/init TIDAK ADA di rootfs Artix -> exec gagal -> kernel
-	 * panic "VFS: Unable to mount root fs". */
 	static const char *inits[] = {
-		"/init", "/bin/dinit-run", "/sbin/init",
-		"/sbin/dinit", "/bin/dinit", "/bin/sh", NULL
+		"/sbin/init", "/init", "/usr/bin/dinit", "/bin/sh", NULL
 	};
 	int i;
-	for (i = 0; inits[i]; i++) {
-		struct stat st;
-		if (stat(inits[i], &st) != 0)
-			continue;
-		both_fmt("VXTUX-STEP: chroot OK, exec %s\n", inits[i]);
-		execl(inits[i], inits[i], (char *)NULL);
-		both_fmt("VXTUX-STEP: exec %s failed: %s\n", inits[i],
-			 strerror(errno));
-	}
-	both("VXTUX-STEP: every init candidate failed\n");
-}
 
-/* statis: stack PID1 di kernel hanya 16 KiB, jangan taruh array besar di sana */
-static struct part g_parts[128];
+	mkdir("/newroot/dev", 0755);
+	mkdir("/newroot/proc", 0755);
+	mkdir("/newroot/sys", 0755);
+	mount("/dev", "/newroot/dev", NULL, MS_MOVE, NULL);
+	mount("/proc", "/newroot/proc", NULL, MS_MOVE, NULL);
+	mount("/sys", "/newroot/sys", NULL, MS_MOVE, NULL);
+
+	/* switch_root yang benar: root baru menggantikan / di namespace */
+	if (chdir("/newroot") != 0 ||
+	    mount("/newroot", "/", NULL, MS_MOVE, NULL) != 0 ||
+	    chroot(".") != 0 || chdir("/") != 0) {
+		con("VXTUX: switch_root gagal\n");
+		return;
+	}
+	for (i = 0; inits[i]; i++) {
+		if (access(inits[i], X_OK) != 0)
+			continue;
+		execl(inits[i], inits[i], (char *)NULL);
+	}
+	con("VXTUX: tidak ada init yang bisa dijalankan\n");
+}
 
 int main(void)
 {
-	struct part *parts = g_parts;
-	int np;
-	char rootdev[96] = "";
-	char banner[256];
+	char super[96] = "", rootdev[96] = "";
 	struct utsname u;
-	int i;
+	int i, found = -1;
 
-	/* devtmpfs dulu supaya /dev/console pasti ada sebelum kita bicara */
 	mount("devtmpfs", "/dev", "devtmpfs", 0, "mode=0755");
 	mount("proc", "/proc", "proc", 0, "");
 	mount("sysfs", "/sys", "sysfs", 0, "");
-
 	console_fd = open("/dev/console", O_WRONLY | O_NOCTTY);
-	if (console_fd < 0)
-		console_fd = 1;
-
-	report = malloc(REPORT_MAX);
-	if (report)
-		report[0] = 0;
+	report = calloc(1, REPORT_MAX);
 
 	uname(&u);
-	snprintf(banner, sizeof banner,
-		 "\n\n===== VXTUX ARTIX DIAG (initramfs) =====\n"
-		 "kernel : %s %s\n"
-		 "machine: %s\n"
-		 "===============================\n",
-		 u.release, u.version, u.machine);
-	both(banner);
+	both_fmt("\n===== VXTUX initramfs: %s %s =====\n", u.release, u.version);
 
-	rep("### VXTUXLOG1  Artix initramfs boot report (UMS512)\n");
-	rep_fmt("kernel: %s %s\n", u.release, u.version);
-
-	both("VXTUX-STEP: 1/5 partition list\n");
-	rep("\n----- /proc/partitions -----\n");
-	dump_file("/proc/partitions", 0);
-	rep("----- akhir /proc/partitions -----\n");
-	np = list_partitions(parts, 128);
-	both_fmt("VXTUX-STEP: %d partitions visible\n", np);
-
-	both("VXTUX-STEP: 2/5 copying dmesg into the report\n");
-	dump_kernel_log(1);
-
-	/* pstore boot sebelumnya (panic/console lama) -> layar + laporan */
-	dump_pstore();
-
-	/* LAPORAN AWAL ditulis di sini, sebelum pindai/mount ext4. Langkah 3/5
-	 * adalah titik yang paling mungkin menggantung (probe/port eMMC belum
-	 * stabil). Bila mount macet, dmesg yang sudah terkumpul tetap tersimpan
-	 * di partisi cache dan bisa di-dump lewat spd_dump tanpa layar. */
-	both("VXTUX-STEP: 2b/5 writing the first report to the cache partition\n");
-	write_report_to_cache(parts, np);
-
-	rep("\n----- scanning partitions for ext4 -----\n");
-	both("VXTUX-STEP: 3/5 looking for an ext4 rootfs\n");
-	if (np > 0) {
-		if (find_and_mount_root(parts, np, rootdev, sizeof rootdev) == 0) {
-			both_fmt("VXTUX-STEP: root=%s (mounted)\n", rootdev);
-			rep_fmt("ROOT: %s mounted, /sbin/init present\n", rootdev);
-		} else {
-			both("VXTUX-STEP: no ext4 rootfs with /sbin/init found\n");
-			rep("ROOT: not found\n");
-		}
+	/* eMMC/USB bisa terlambat muncul: tunggu super, lalu cari rootfs */
+	for (i = 0; i < WAIT_SUPER_S && found != 0; i++) {
+		if (!super[0])
+			find_by_partname("super", super, sizeof super);
+		if (super[0] && i == 0)
+			both_fmt("VXTUX: super = %s\n", super);
+		if (super[0])
+			found = root_in_super(super, rootdev, sizeof rootdev);
+		if (found != 0)
+			found = root_on_partition(rootdev, sizeof rootdev);
+		if (found != 0)
+			sleep(1);
 	}
 
-	both("VXTUX-STEP: 4/5 writing the report to the cache partition\n");
-	write_report_to_cache(parts, np);
-
-	if (rootdev[0]) {
-		both("VXTUX-STEP: 5/5 switching to the real root\n");
+	rep_dmesg();
+	if (found == 0) {
+		both_fmt("VXTUX: root = %s, pindah ke dinit\n", rootdev);
+		save_report_in_root();
 		switch_root_and_exec();
 	}
 
-	both("\n===== BOOT STOPPED IN THE INITRAMFS =====\n"
-	     "The full report was written to the cache partition (100 MiB).\n"
-	     "Dump it with spd_dump: read_part cache, then look for VXTUXLOG1.\n"
-	     "=========================================\n");
+	both("\n===== ROOTFS " ROOT_LABEL " TIDAK DITEMUKAN =====\n");
+	if (super[0])
+		write_logarea(super);
+	sync();
+	failsafe_android(super);
 
-	for (i = 0; i < 3; i++)
-		sync();
-	sleep(3);
-	/* jangan panic: biarkan layar menampilkan pesan di atas */
 	for (;;)
 		sleep(3600);
 	return 0;
