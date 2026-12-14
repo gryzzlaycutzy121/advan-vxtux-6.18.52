@@ -43,7 +43,7 @@
 #include "dcam_core.h"
 #include "isp_core.h"
 
-#ifdef CONFIG_COMPAT
+#if 0 /* 6.18: compat (32-bit HAL) path dropped, see Makefile */
 #include "compat_cam_drv.h"
 #endif
 
@@ -6368,7 +6368,7 @@ static int camcore_release(struct inode *node, struct file *file)
 static const struct file_operations image_fops = {
 	.open = camcore_open,
 	.unlocked_ioctl = camcore_ioctl,
-#ifdef CONFIG_COMPAT
+#if 0 /* 6.18: compat path dropped */
 	.compat_ioctl = compat_sprd_img_ioctl,
 #endif
 	.release = camcore_release,

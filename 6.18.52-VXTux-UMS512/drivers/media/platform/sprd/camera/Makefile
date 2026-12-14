@@ -16,7 +16,7 @@ cam-src := $(filter-out $(ISP)/src/cam_ioctl.c, \
 	   $(patsubst $(src)/%,%,$(wildcard $(src)/$(ADPT)/block/*.c)) \
 	   $(ADPT)/cam_hw_if.c $(ADPT)/dcam_int.c $(ADPT)/isp_int.c \
 	   $(patsubst $(src)/%,%,$(wildcard $(src)/$(ISP)/test/*.c))
-cam-src-$(CONFIG_COMPAT) := $(ISP)/compat/compat_cam_drv.c
+# compat (HAL 32-bit) tidak dibangun: compat_alloc_user_space() hilang sejak 5.9
 
 sprd_camera-y := $(patsubst %.c,%.o,$(cam-src) $(cam-src-y))
 
@@ -26,6 +26,6 @@ ccflags-y += -I$(src)/common -I$(src)/interface
 ccflags-y += -I$(src)/$(ISP)/inc -I$(src)/$(ADPT)/inc -I$(src)/$(ISP)/test
 ccflags-y += -I$(srctree)/drivers/media/platform/sprd/sensors/sprd_sensor
 ccflags-y += -I$(srctree)/drivers/media/platform/sprd/sensors/sprd_sensor/csi2/sprd/receiver_r3p0
-ccflags-y += -I$(srctree)/drivers/sprd/flash
+# flash_drv.h: salinan vendor (common/), versi drivers/sprd/flash bentrok dengan sprd_img.h
 # vendor code: keep warnings from turning into errors while it is being ported
 ccflags-y += -Wno-error -Wno-unused-function -Wno-unused-variable
