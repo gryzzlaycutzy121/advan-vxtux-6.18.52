@@ -2100,10 +2100,15 @@ enum tcp_chrono {
 void tcp_chrono_start(struct sock *sk, const enum tcp_chrono type);
 void tcp_chrono_stop(struct sock *sk, const enum tcp_chrono type);
 
-/* VXTux 6.18 backport: vendor-only stubs (function removed in 6.18) */
+/* VXTux 6.18 backport: vendor-only helper (function removed in 6.18).
+ * Must match upstream dst_metric_advmss(): the raw RTAX_ADVMSS metric is 0
+ * unless a route sets advmss, and the bare raw value made every socket
+ * advertise a bogus MSS, round its receive window down to 0 and stall
+ * all incoming TCP data (connect OK, no payload ever received).
+ */
 static inline unsigned int tcp_dst_advmss(const struct dst_entry *dst)
 {
-	return dst_metric_raw(dst, RTAX_ADVMSS);
+	return dst_metric_advmss(dst);
 }
 
 /* VXTux 6.18 backport fix: this header previously carried a
