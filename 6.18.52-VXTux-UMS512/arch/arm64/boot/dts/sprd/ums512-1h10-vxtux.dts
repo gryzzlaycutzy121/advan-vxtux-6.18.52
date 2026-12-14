@@ -1638,11 +1638,15 @@ charger@6b {
 	 * the gate node is defined.
 	 * clocks = <&gpu_clk>, <&gpu_core_eb>, <&gpu_mem_eb>, <&gpu_sys_eb>;
 	 * clock-names = "gpu", "core", "mem", "sys"; */
-	clocks = <&gpu_clk 0>;
-	clock-names = "gpu";
+	/* 2026-12-14: index 0 of &gpu_clk is CLK_GPU_CORE_EB, a gate with no
+	 * set_rate, so every devfreq transition was a silent no-op. The stock
+	 * driver (mali_gondul.ko) never calls clk_set_rate/clk_set_parent: the
+	 * frequency is the GPU DVFS block index (dvfs_index_cfg). gpu_pd exports
+	 * that index as a clock, so Panfrost devfreq drives the real hardware
+	 * DVFS. gpu_pd also owns the GPU gates and PLL sources (see below). */
+	clocks = <&gpu_pd>;
+	clock-names = "core";
 
-	assigned-clocks = <&gpu_clk 0>;
-	assigned-clock-rates = <850000000>;
 
 	/* The GPU power gate lives in the PMU APB syscon, not in the PMIC: the
 	 * stock DT (/soc/mm/gpu@60000000) says
@@ -1652,22 +1656,13 @@ charger@6b {
 	 * probe and asserted again on detach. */
 	power-domains = <&gpu_pd>;
 
-	/* The rest of the vendor DT's GPU syscon knobs are deliberately NOT
-	 * wired here: with no Mali driver left in the tree they have no
-	 * consumer, and pointing them at the wrong node would only look like
-	 * configuration. Stock values for the record (both cells are
-	 * reg, mask; the phandles are the stock ones):
-	 *   mem_repaired_flag = <&aon_apb_regs 0x83c 0xffffffff>
-	 *   gpu_qos_sel = <&gpu_apb_regs 0x10 0x10000>
-	 *   gpu_qos = <&gpu_apb_regs 0x10 0xffff>
-	 *   dvfs_index_cfg = <&gpu_dvfs_apb_regs 0x8c 0x7>
-	 *   sw_dvfs_ctrl = <&gpu_dvfs_apb_regs 0x20 0x171>
-	 *   freq_upd_cfg = <&gpu_dvfs_apb_regs 0xa4 0x3>
-	 *   core_index0_map .. core_index7_map =
-	 *                  <&gpu_dvfs_apb_regs 0x48 .. 0x64 0x1c000>
-	 *   dcdc_mm_voltage3 = <&top_dvfs_apb_regs 0xe8 0x1ff>
-	 * The vendor OPP source (sprd,dvfs-lists / sprd,dvfs-default on the stock
-	 * node) is superseded by gpu_opp_table below. */
+	/* The vendor DT's other GPU syscon knobs (dvfs_index_cfg, freq_upd_cfg,
+	 * core_indexN_map, gpu_qos_sel/gpu_qos, gpu_bin) are consumed by gpu_pd
+	 * (drivers/pmdomain/sprd/sprd_gpu_pw_domain.c), which does what the
+	 * vendor mali_clock_on() did after every power-on, plus dcdc_mm_voltage3
+	 * (T618 BIN2 only). Not wired: sw_dvfs_ctrl (the vendor driver only
+	 * parses it) and mem_repaired_flag (read, never acted on). The vendor OPP source
+	 * (sprd,dvfs-lists) is mirrored by gpu_opp_table below. */
 
 	/* D1, 2026-09-30: &smmu has no target -- no SMMU node exists in
 	 * ums512.dtsi or any other dtsi of this SoC.  The iommu_isp/iommu_dcam
@@ -1694,6 +1689,36 @@ gpu_pd: power-domain {
 	compatible = "sprd,sharkl5pro-gpu-domain";
 	top_force_shutdown = <&pmu_apb_regs 0x30 0x2000000>;
 	#power-domain-cells = <0>;
+
+	/* Vendor mali_clock_on(), stock DT values. Clocks are enabled in this
+	 * order after the latch is released and disabled in reverse before it
+	 * is asserted: AON gpu_eb, the DVFS PLL sources, then the GPU gates
+	 * (which sit inside the gated domain and lose state on power-off). */
+	clocks = <&aonapb_gate CLK_GPU_EB>,
+		 <&pll2 CLK_TWPLL_384M>, <&pll2 CLK_TWPLL_512M>,
+		 <&pll2 CLK_LPLL_614M4>, <&pll2 CLK_TWPLL_768M>,
+		 <&pll2 CLK_GPLL>,
+		 <&gpu_clk CLK_GPU_CORE_EB>, <&gpu_clk CLK_GPU_MEM_EB>,
+		 <&gpu_clk CLK_GPU_SYS_EB>;
+
+	/* Hardware DVFS: OPP index 0..4 (stock sprd,dvfs-lists order). */
+	#clock-cells = <0>;
+	sprd,dvfs-freqs = <384000000 512000000 614400000 768000000 850000000>;
+	dvfs_index_cfg = <&gpu_dvfs_apb_regs 0x8c 0x7>;
+	freq_upd_cfg = <&gpu_dvfs_apb_regs 0xa4 0x3>;
+	core_index0_map = <&gpu_dvfs_apb_regs 0x48 0x1c000>;
+	core_index1_map = <&gpu_dvfs_apb_regs 0x4c 0x1c000>;
+	core_index2_map = <&gpu_dvfs_apb_regs 0x50 0x1c000>;
+	core_index3_map = <&gpu_dvfs_apb_regs 0x54 0x1c000>;
+	core_index4_map = <&gpu_dvfs_apb_regs 0x58 0x1c000>;
+	core_index5_map = <&gpu_dvfs_apb_regs 0x5c 0x1c000>;
+	core_index6_map = <&gpu_dvfs_apb_regs 0x60 0x1c000>;
+	core_index7_map = <&gpu_dvfs_apb_regs 0x64 0x1c000>;
+	gpu_qos_sel = <&gpu_apb_regs 0x10 0x10000>;
+	gpu_qos = <&gpu_apb_regs 0x10 0xffff>;
+	dcdc_mm_voltage3 = <&top_dvfs_apb_regs 0xe8 0x1ff>;
+	nvmem-cells = <&gpu_bin>;
+	nvmem-cell-names = "gpu_bin";
 };
 
 gpu_opp_table: opp-table {
@@ -1718,15 +1743,15 @@ gpu_opp_table: opp-table {
 	};
 	opp-614400000 {
 		opp-hz = /bits/ 64 <614400000>;
-		opp-microvolt = <800000>;
+		opp-microvolt = <750000>;
 	};
 	opp-768000000 {
 		opp-hz = /bits/ 64 <768000000>;
-		opp-microvolt = <850000>;
+		opp-microvolt = <800000>;
 	};
 	opp-850000000 {
 		opp-hz = /bits/ 64 <850000000>;
-		opp-microvolt = <900000>;
+		opp-microvolt = <800000>;
 	};
 };
 };
