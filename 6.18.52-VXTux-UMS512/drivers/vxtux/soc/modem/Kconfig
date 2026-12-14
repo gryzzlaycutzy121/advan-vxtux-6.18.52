@@ -14,6 +14,7 @@ config SPRD_MODEM
 source "drivers/vxtux/soc/modem/cproc/Kconfig"
 source "drivers/vxtux/soc/modem/cp_dump/Kconfig"
 source "drivers/vxtux/soc/modem/modem_loader/Kconfig"
+source "drivers/vxtux/soc/modem/unisoc_modem_loader/Kconfig"
 
 # Port 2026-10-04: optional hook used by cp_dump when a dump region asks to be
 # registered for crash persistence (struct region_info.mini_dump_flag).

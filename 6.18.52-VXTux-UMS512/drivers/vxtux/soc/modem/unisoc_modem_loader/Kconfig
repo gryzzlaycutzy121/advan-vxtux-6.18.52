@@ -1,0 +1,10 @@
+config UNISOC_MODEM_LOADER
+	tristate "Unisoc CP/PM processor loader (stock unisoc,modem ABI)"
+	depends on ARCH_SPRD || COMPILE_TEST
+	depends on MFD_SYSCON
+	help
+	  Creates /dev/modem and /dev/pmsys for the "unisoc,modem" nodes of the
+	  stock UMS512 device tree, with the same ioctl ABI (0x360-byte load
+	  info) as the stock sprd_modem_loader.ko. Userspace (vxmodemd, or the
+	  stock modem_control) writes the CP and PM images through it and
+	  starts the processors.

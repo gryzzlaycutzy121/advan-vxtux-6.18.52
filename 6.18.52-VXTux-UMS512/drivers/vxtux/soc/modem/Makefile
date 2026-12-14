@@ -12,3 +12,6 @@
 obj-$(CONFIG_SPRD_CPROC)      += cproc/
 obj-$(CONFIG_SPRD_CP_DUMP)    += cp_dump/
 obj-$(CONFIG_SPRD_MODEM_LOADER) += modem_loader/
+
+# 2026-12-14: stock-ABI loader for the "unisoc,modem" DT nodes (/dev/modem, /dev/pmsys).
+obj-$(CONFIG_UNISOC_MODEM_LOADER) += unisoc_modem_loader/
