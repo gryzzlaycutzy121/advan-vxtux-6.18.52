@@ -4039,6 +4039,7 @@ static int shmem_rename2(struct mnt_idmap *idmap,
 {
 	struct inode *inode = d_inode(old_dentry);
 	int they_are_dirs = S_ISDIR(inode->i_mode);
+	bool had_offset = false;
 	int error;
 
 	if (flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT))
@@ -4051,10 +4052,27 @@ static int shmem_rename2(struct mnt_idmap *idmap,
 	if (!simple_empty(new_dentry))
 		return -ENOTEMPTY;
 
+	/*
+	 * simple_offset_rename() (libfs) mensyaratkan slot offset untuk
+	 * new_dentry sudah dipesan, juga bila dentry negatif.  Pohon ini
+	 * hanya membawa setengah backport: tanpa reservasi di bawah, setiap
+	 * rename ke nama baru di tmpfs gagal -EINVAL + WARN libfs.c:359
+	 * (terlihat dari udev-worker).  Sama dengan upstream v6.18.52.
+	 */
+	error = simple_offset_add(shmem_get_offset_ctx(new_dir), new_dentry);
+	if (error == -EBUSY)
+		had_offset = true;
+	else if (unlikely(error))
+		return error;
+
 	if (flags & RENAME_WHITEOUT) {
 		error = shmem_whiteout(idmap, old_dir, old_dentry);
-		if (error)
+		if (error) {
+			if (!had_offset)
+				simple_offset_remove(shmem_get_offset_ctx(new_dir),
+						     new_dentry);
 			return error;
+		}
 	}
 
 	error = simple_offset_rename(old_dir, old_dentry, new_dir, new_dentry);
