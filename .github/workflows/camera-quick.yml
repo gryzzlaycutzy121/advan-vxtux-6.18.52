@@ -1,6 +1,8 @@
 name: Camera quick compile (sprd_camera + sprd-iommu, make -k)
 on:
   workflow_dispatch:
+  push:
+    branches: [camera-quick]
 jobs:
   cam:
     runs-on: ubuntu-22.04
