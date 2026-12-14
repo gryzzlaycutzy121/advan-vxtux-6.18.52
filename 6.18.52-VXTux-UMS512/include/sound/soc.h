@@ -496,6 +496,8 @@ int snd_soc_tdm_params_to_bclk(const struct snd_pcm_hw_params *params,
 int snd_soc_ret(const struct device *dev, int ret, const char *fmt, ...);
 
 /* set runtime hw params */
+void soc_pcm_set_dai_params(struct snd_soc_dai *dai,
+			    struct snd_pcm_hw_params *params);
 static inline int snd_soc_set_runtime_hwparams(struct snd_pcm_substream *substream,
 					       const struct snd_pcm_hardware *hw)
 {

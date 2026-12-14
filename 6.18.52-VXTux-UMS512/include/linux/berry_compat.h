@@ -3,6 +3,8 @@
 #define _BERRY_COMPAT_H
 
 #include <linux/fs.h>
+#include <linux/capability.h>
+#include <linux/pid_namespace.h>
 #include <net/dst.h>
 
 /* ====== security_backing_file_* (missing in VXTux 6.18) ====== */
@@ -48,9 +50,11 @@ static inline void futex_exec_done(struct task_struct *tsk)
 #endif
 
 /* ====== may_see_all_namespaces (VXTux doesn't export) ====== */
+/* Sama dengan kernel/nscommon.c upstream: hanya CAP_SYS_ADMIN di init pid/user ns. */
 static inline bool may_see_all_namespaces(void)
 {
-    return true;  /* Always allow - nsfs is read-only debug */
+	return (task_active_pid_ns(current) == &init_pid_ns) &&
+	       ns_capable_noaudit(init_pid_ns.user_ns, CAP_SYS_ADMIN);
 }
 
 /* ====== PIDFD_INFO_SIZE_VER1 (VXTux only has VER0) ====== */
@@ -75,50 +79,20 @@ static inline int sprd_cam_pw_off(void) { return 0; }
 static inline int sprd_cam_domain_eb(void) { return 0; }
 static inline int sprd_cam_domain_disable(void) { return 0; }
 
-/* ====== soc_pcm_set_dai_params (ASoC compat) ====== */
-/* soc_pcm_set_dai_params takes struct snd_soc_dai *dai, void *params in VXTux 6.18 */
-static inline int soc_pcm_set_dai_params(void *dai, void *params)
-{
-    (void)dai; (void)params;
-    return 0;
-}
 
-/* ====== dev_xmit_recursion (VXTux 6.18 missing) ====== */
-static inline int dev_xmit_recursion(void) { return 0; }
-static inline void dev_xmit_recursion_inc(void) {}
-static inline void dev_xmit_recursion_dec(void) {}
 
 /* ====== IP_TUNNEL_RECURSION_LIMIT (VXTux 6.18 missing) ====== */
-#define IP_TUNNEL_RECURSION_LIMIT	8
+#define IP_TUNNEL_RECURSION_LIMIT	5
 
 /* ====== SKB_DROP_REASON_RECURSION_LIMIT (VXTux 6.18 missing) ====== */
 #define SKB_DROP_REASON_RECURSION_LIMIT	SKB_DROP_REASON_FQ_HORIZON_LIMIT
 
-/* ====== sk_msg_sg_copy_assign (BPF msg shim) ====== */
-static inline void sk_msg_sg_copy_assign(void *msg, int i, void *from, int move_from)
-{
-    (void)msg; (void)i; (void)from; (void)move_from;
-}
 
-/* ====== netdev_get_by_index_lock (VXTux 6.18 missing) ====== */
-static inline struct net_device *netdev_get_by_index_lock(struct net *net, int ifindex)
-{
-    (void)net; (void)ifindex;
-    return NULL;
-}
-static inline void netdev_get_by_index_unlock(void) {}
 
 /* ====== QCFG_RX_PAGE_SIZE & pp_memory_provider_params.rx_page_size ====== */
 #define QCFG_RX_PAGE_SIZE 0
 static inline int qops_ndo_default_qcfg(void *qops, void *qcfg) { (void)qops; (void)qcfg; return 0; }
 
-/* ====== fib_rule_get_safe (VXTux 6.18 missing) ====== */
-struct fib_rule;
-static inline void *fib_rule_get_safe(struct fib_rule *rule, ...)
-{
-    (void)rule;
-    return NULL;
-}
 
 /* ====== Qdisc depth (VXTux 6.18 missing) ====== */
 static inline int qdisc_depth_get(void *q) { (void)q; return 0; }
@@ -157,20 +131,12 @@ static inline void sk_psock_msg_tot_len_add(struct sk_psock *psock, size_t v) {
 #define TCA_ACT_FLAGS_AT_INGRESS_OR_CLSACT (TCA_ACT_FLAGS_AT_INGRESS | TCA_ACT_FLAGS_AT_CLSACT)
 #endif
 
-/* ====== tcf_pedit_nkeys_locked (VXTux 6.18 missing) ====== */
-static inline int tcf_pedit_nkeys_locked(void *a, ...) { (void)a; return 0; }
 
-/* ====== tcf_action_valid (VXTux 6.18 missing) ====== */
-static inline bool tcf_action_valid(void *a, ...) { (void)a; return true; }
 
 /* ====== sk_psock_msg_len (VXTux 6.18 missing) ====== */
 static inline int sk_psock_msg_len(struct sk_psock *psock) { (void)psock; return 0; }
 
-/* ====== mini_qdisc_pair_inited (VXTux 6.18 missing) ====== */
-static inline bool mini_qdisc_pair_inited(void *a, ...) { (void)a; return true; }
 
-/* ====== skb_header_pointer_careful (VXTux 6.18 missing) ====== */
-static inline void *skb_header_pointer_careful(void *a, ...) { (void)a; return NULL; }
 
 /* ====== ip_dst_mtu_configured/ip6_dst_mtu_configured now in include/net/dst.h ====== */
 

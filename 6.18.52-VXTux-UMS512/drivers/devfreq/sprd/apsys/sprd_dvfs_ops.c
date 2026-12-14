@@ -230,7 +230,7 @@ EXPORT_SYMBOL(apsys_dvfs_hold_en);
  * @apsys: the apsys device
  * @gate_sel: the new value
  */
-void apsys_dvfs_auto_gate(struct apsys_dev *apsys, int gate_sel)
+void apsys_dvfs_auto_gate(struct apsys_dev *apsys, u32 gate_sel)
 {
 	const struct apsys_dvfs_regs *r = apsys->regs;
 	void __iomem *base = (void __iomem *)apsys->base;

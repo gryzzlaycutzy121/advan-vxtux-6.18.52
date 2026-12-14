@@ -4784,10 +4784,13 @@ int __dev_queue_xmit(struct sk_buff *skb, struct net_device *sb_dev)
 
 	cpu = smp_processor_id(); /* ok because BHs are off */
 
-	if (1 /* netif_tx_owned missing in VXTux 6.18 */) {
+	/* Other cpus might concurrently change txq->xmit_lock_owner
+	 * to -1 or to their cpu id, but not to our id.
+	 */
+	if (likely(READ_ONCE(txq->xmit_lock_owner) != cpu)) {
 		bool is_list = false;
 
-		if (0 /* dev_xmit_recursion missing */)
+		if (dev_xmit_recursion())
 			goto recursion_alert;
 
 		skb = validate_xmit_skb(skb, dev, &again);
@@ -4802,9 +4805,9 @@ int __dev_queue_xmit(struct sk_buff *skb, struct net_device *sb_dev)
 		if (!netif_xmit_stopped(txq)) {
 			is_list = !!skb->next;
 
-			/* dev_xmit_recursion_inc missing */
+			dev_xmit_recursion_inc();
 			skb = dev_hard_start_xmit(skb, dev, txq, &rc);
-			/* dev_xmit_recursion_dec missing */
+			dev_xmit_recursion_dec();
 
 			/* GSO segments a single SKB into a list of frames.
 			 * TCP expects error to mean none of the data was sent.
@@ -4863,12 +4866,12 @@ int __dev_direct_xmit(struct sk_buff *skb, u16 queue_id)
 
 	local_bh_disable();
 
-	/* dev_xmit_recursion_inc missing */
+	dev_xmit_recursion_inc();
 	HARD_TX_LOCK(dev, txq, smp_processor_id());
 	if (!netif_xmit_frozen_or_drv_stopped(txq))
 		ret = netdev_start_xmit(skb, dev, txq, false);
 	HARD_TX_UNLOCK(dev, txq);
-	/* dev_xmit_recursion_dec missing */
+	dev_xmit_recursion_dec();
 
 	local_bh_enable();
 	return ret;
@@ -12731,11 +12734,11 @@ EXPORT_SYMBOL(netdev_increment_features);
 void netdev_compute_master_upper_features(struct net_device *dev, bool update_header)
 {
 	unsigned int dst_release_flag = IFF_XMIT_DST_RELEASE | IFF_XMIT_DST_RELEASE_PERM;
-	netdev_features_t gso_partial_features = 0;
-	netdev_features_t xfrm_features = 0;
-	netdev_features_t mpls_features = 0;
-	netdev_features_t vlan_features = 0;
-	netdev_features_t enc_features = 0;
+	netdev_features_t gso_partial_features = MASTER_UPPER_DEV_GSO_PARTIAL_FEATURES;
+	netdev_features_t xfrm_features = MASTER_UPPER_DEV_XFRM_FEATURES;
+	netdev_features_t mpls_features = MASTER_UPPER_DEV_MPLS_FEATURES;
+	netdev_features_t vlan_features = MASTER_UPPER_DEV_VLAN_FEATURES;
+	netdev_features_t enc_features = MASTER_UPPER_DEV_ENC_FEATURES;
 	unsigned short max_header_len = ETH_HLEN;
 	unsigned int tso_max_size = TSO_MAX_SIZE;
 	unsigned short max_headroom = 0;
@@ -12751,24 +12754,24 @@ void netdev_compute_master_upper_features(struct net_device *dev, bool update_he
 	netdev_for_each_lower_dev(dev, lower_dev, iter) {
 		gso_partial_features = netdev_increment_features(gso_partial_features,
 								 lower_dev->gso_partial_features,
-								 0 /* MUP_DF_GSO */);
+								 MASTER_UPPER_DEV_GSO_PARTIAL_FEATURES);
 
 		vlan_features = netdev_increment_features(vlan_features,
 							  lower_dev->vlan_features,
-							  0 /* MUP_DF_VLAN */);
+							  MASTER_UPPER_DEV_VLAN_FEATURES);
 
 		enc_features = netdev_increment_features(enc_features,
 							 lower_dev->hw_enc_features,
-							 0 /* MUP_DF_ENC */);
+							 MASTER_UPPER_DEV_ENC_FEATURES);
 
 		if (IS_ENABLED(CONFIG_XFRM_OFFLOAD))
 			xfrm_features = netdev_increment_features(xfrm_features,
 								  lower_dev->hw_enc_features,
-								  0 /* MUP_DF_XFRM */);
+								  MASTER_UPPER_DEV_XFRM_FEATURES);
 
 		mpls_features = netdev_increment_features(mpls_features,
 							  lower_dev->mpls_features,
-							  0 /* MUP_DF_MPLS */);
+							  MASTER_UPPER_DEV_MPLS_FEATURES);
 
 		dst_release_flag &= lower_dev->priv_flags;
 

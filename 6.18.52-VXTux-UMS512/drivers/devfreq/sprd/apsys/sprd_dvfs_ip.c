@@ -47,6 +47,7 @@
 #include <linux/pm_opp.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
+#include <linux/soc/sprd/sprd_soc_id.h>
 #include <linux/string.h>
 #include <linux/sysfs.h>
 
@@ -154,28 +155,28 @@ EXPORT_SYMBOL(n6pro_soc_ver_id_check);
  */
 void dpu_dvfs_notifier_call_chain(unsigned long freq)
 {
-	atomic_notifier_call_chain(&dpu_dvfs_chain, 0, freq);
+	atomic_notifier_call_chain(&dpu_dvfs_chain, 0, (void *)freq);
 }
 EXPORT_SYMBOL(dpu_dvfs_notifier_call_chain);
 
 void vsp_dvfs_notifier_call_chain(unsigned long freq, int is_enc)
 {
 	if (is_enc)
-		blocking_notifier_call_chain(&vpuenc_dvfs_chain, 0, freq);
+		blocking_notifier_call_chain(&vpuenc_dvfs_chain, 0, (void *)freq);
 	else
-		blocking_notifier_call_chain(&vsp_dvfs_chain, 0, freq);
+		blocking_notifier_call_chain(&vsp_dvfs_chain, 0, (void *)freq);
 }
 EXPORT_SYMBOL(vsp_dvfs_notifier_call_chain);
 
 void vdsp_dvfs_notifier_call_chain(unsigned long freq)
 {
-	blocking_notifier_call_chain(&vdsp_dvfs_chain, 0, freq);
+	atomic_notifier_call_chain(&vdsp_dvfs_chain, 0, (void *)freq);
 }
 EXPORT_SYMBOL(vdsp_dvfs_notifier_call_chain);
 
 void gsp_dvfs_notifier_call_chain(unsigned long freq)
 {
-	atomic_notifier_call_chain(&gsp_dvfs_chain, 0, freq);
+	atomic_notifier_call_chain(&gsp_dvfs_chain, 0, (void *)freq);
 }
 EXPORT_SYMBOL(gsp_dvfs_notifier_call_chain);
 
@@ -846,9 +847,9 @@ static int IP##_dvfs_probe(struct platform_device *pdev)			\
 			     &IP##_devfreq_gov, NULL, &IP_CHAIN);	\
 }										\
 										\
-static int IP##_dvfs_remove(struct platform_device *pdev)			\
+static void IP##_dvfs_remove(struct platform_device *pdev)			\
 {										\
-	return ip_dvfs_remove(&IP##_priv, pdev);				\
+	ip_dvfs_remove(&IP##_priv, pdev);					\
 }										\
 										\
 static int IP##_dvfs_suspend(struct device *dev)				\

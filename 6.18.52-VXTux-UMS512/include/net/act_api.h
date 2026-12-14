@@ -296,4 +296,15 @@ static inline void tcf_action_stats_update(struct tc_action *a, u64 bytes,
 }
 
 
+/* Range check for a control action supplied by user space (fallback control
+ * actions such as act_police's TCA_POLICE_RESULT): kernel-internal verdicts
+ * such as TC_ACT_CONSUMED must not be accepted. */
+static inline bool tcf_action_valid(int action)
+{
+	int opcode = TC_ACT_EXT_OPCODE(action);
+
+	if (!opcode)
+		return action <= TC_ACT_VALUE_MAX;
+	return opcode <= TC_ACT_EXT_OPCODE_MAX || action == TC_ACT_UNSPEC;
+}
 #endif

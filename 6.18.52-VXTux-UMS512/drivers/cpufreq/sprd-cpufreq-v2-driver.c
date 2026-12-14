@@ -372,7 +372,7 @@ unlock_ret:
 	return -EINVAL;
 }
 
-static int sprd_cpufreq_exit(struct cpufreq_policy *policy)
+static void sprd_cpufreq_exit(struct cpufreq_policy *policy)
 {
 	struct cluster_info *cluster;
 	struct device *cpu;
@@ -381,13 +381,13 @@ static int sprd_cpufreq_exit(struct cpufreq_policy *policy)
 	cluster = (struct cluster_info *)policy->driver_data;
 	if (!cluster) {
 		dev_err(dev, "%s: policy is not init\n", __func__);
-		return -EINVAL;
+		return;
 	}
 
 	cpu = get_cpu_device(policy->cpu);
 	if (!cpu) {
 		dev_err(dev, "%s: get cpu %u device error\n", __func__, policy->cpu);
-		return -EINVAL;
+		return;
 	}
 
 	mutex_lock(&cluster->mutex);
@@ -402,8 +402,6 @@ static int sprd_cpufreq_exit(struct cpufreq_policy *policy)
 	policy->driver_data = NULL;
 
 	mutex_unlock(&cluster->mutex);
-
-	return 0;
 }
 
 static int sprd_cpufreq_table_verify(struct cpufreq_policy_data *policy_data)

@@ -251,12 +251,12 @@ int sprd_mbox_phy_r1_init(struct sprd_mbox_r1 *r1)
 	void __iomem *outbox, *inbox;
 	int ret;
 
-	outbox = devm_platform_ioremap_resource(dev, 0);
+	outbox = devm_platform_ioremap_resource(to_platform_device(dev), 0);
 	if (IS_ERR(outbox))
 		return PTR_ERR(outbox);
 	r1->outbox_base = outbox;
 
-	inbox = devm_platform_ioremap_resource(dev, 1);
+	inbox = devm_platform_ioremap_resource(to_platform_device(dev), 1);
 	if (IS_ERR(inbox))
 		return PTR_ERR(inbox);
 	r1->inbox_base = inbox;

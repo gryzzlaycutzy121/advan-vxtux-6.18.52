@@ -69,4 +69,6 @@ void ioam6_iptunnel_exit(void);
 void ioam6_event(enum ioam6_event_type type, struct net *net, gfp_t gfp,
 		 void *opt, unsigned int opt_len);
 
+u8 ioam6_trace_compute_nodelen(u32 trace_type);
+
 #endif /* _NET_IOAM6_H */

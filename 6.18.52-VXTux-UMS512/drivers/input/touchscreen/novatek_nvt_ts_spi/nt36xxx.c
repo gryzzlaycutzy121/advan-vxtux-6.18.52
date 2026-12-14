@@ -2192,7 +2192,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 	 * SPI read path fills in. Register the group on the input device
 	 * and seed lcd_name from the device tree's panel name.
 	 */
-	ret = sysfs_create_group(&ts->input_dev->dev, &novatek_attr_group);
+	ret = sysfs_create_group(&ts->input_dev->dev.kobj, &novatek_attr_group);
 	if (ret) {
 		NVT_ERR("create sysfs group failed. ret=%d\n", ret);
 		goto err_input_register_device_failed;

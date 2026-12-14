@@ -576,6 +576,7 @@ static struct genl_family imsbr_genl_family = {
 	.maxattr	= IMSBR_A_MAX,
 	.ops		= imsbr_genl_ops,
 	.n_ops		= ARRAY_SIZE(imsbr_genl_ops),
+	.resv_start_op	= __IMSBR_C_MAX,
 	.policy		= imsbr_genl_policy,
 };
 

@@ -29,6 +29,13 @@ struct tcf_pedit {
 #define to_pedit(a) ((struct tcf_pedit *)a)
 #define to_pedit_parms(a) (rcu_dereference(to_pedit(a)->parms))
 
+static inline int tcf_pedit_nkeys_locked(const struct tc_action *a)
+{
+	lockdep_assert_held(&a->tcfa_lock);
+	return rcu_dereference_protected(to_pedit(a)->parms,
+					 lockdep_is_held(&a->tcfa_lock))->tcfp_nkeys;
+}
+
 static inline bool is_tcf_pedit(const struct tc_action *a)
 {
 #ifdef CONFIG_NET_CLS_ACT

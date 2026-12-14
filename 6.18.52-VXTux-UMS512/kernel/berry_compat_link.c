@@ -23,22 +23,7 @@ int ip_tunnel_init(struct net_device *dev)
 }
 EXPORT_SYMBOL_GPL(ip_tunnel_init);
 
-/* ====== ip_tunnel_limit_headroom: dropped upstream, still referenced ====== */
-int ip_tunnel_limit_headroom(struct net_device *dev, unsigned int headroom)
-{
-	(void)dev;
-	(void)headroom;
-	return 0;
-}
-EXPORT_SYMBOL_GPL(ip_tunnel_limit_headroom);
 
-
-/* ====== kzalloc_flex: upstream 6.18 helper, missing here ====== */
-void *kzalloc_flex(size_t size, gfp_t flags)
-{
-	return kzalloc(size, flags);
-}
-EXPORT_SYMBOL_GPL(kzalloc_flex);
 
 /* amba_bustype: provided again by drivers/amba/bus.c (upstream v6.18).
  * The old stub here only gave the symbol a name; with CONFIG_ARM_AMBA unset

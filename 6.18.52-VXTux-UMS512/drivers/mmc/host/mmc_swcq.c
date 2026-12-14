@@ -27,6 +27,7 @@
 #include <linux/module.h>
 #include <uapi/linux/sched/types.h>
 #include <linux/kthread.h>
+#include <linux/sched/clock.h>
 #include "mmc_swcq.h"
 #include <linux/sort.h>
 #include <linux/proc_fs.h>
@@ -280,7 +281,7 @@ static int mmc_reset_for_cmdq(struct mmc_swcq *swcq)
 	temp = swcq->need_polling;
 	swcq->need_polling = false;
 	spin_unlock_irqrestore(&swcq->lock, flags);
-	err = mmc_hw_reset(mmc);
+	err = mmc_hw_reset(mmc->card);
 	/* Ensure we switch back to the correct partition */
 	if (err != -EOPNOTSUPP && !swcq->hsq_running) {
 		u8 part_config = mmc->card->ext_csd.part_config;
