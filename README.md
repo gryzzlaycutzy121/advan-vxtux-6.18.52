@@ -18,6 +18,34 @@
 
 ---
 
+## 🆕 Status terkini (14 Des 2026) — baca ini dulu
+
+> Bagian lain README ini (Tally, Lampiran A, Status TICK10) adalah catatan historis
+> Oktober 2026. **Lampiran A.3 "88 vendor-only BELUM di-port" sudah usang**:
+> pemetaan terbaru ada di [`docs/STATUS-129.md`](docs/STATUS-129.md) — **129/129** driver
+> vendor stok 5.4 punya pengganti di 6.18.52 (modul `.ko`, built-in, atau fungsi di modul lain).
+
+| Subsistem | Kernel | Userspace | Diuji di perangkat |
+|---|---|---|---|
+| Layar/GPU (DPU, panfrost) | ✅ | — | VM ✅, native ⏳ |
+| eMMC, USB, touch (Himax/Novatek), sensor | ✅ | — | native ⏳ |
+| Bus AMBA / CoreSight | ✅ (bus upstream dipulihkan, 73cd0a7) | — | VM: 10 driver AMBA terdaftar, perangkat AMBA hanya ada di native ⏳ |
+| WiFi/BT/FM/GNSS (UMW2652 SDIO) | ✅ `wcn_bsp` `wcn_core` `sprdwl` `sprdbt_tty` | `vxwcnd` + firmware `/odm/firmware` | native ⏳ |
+| **Modem LTE (CP) + PM** | ✅ **`unisoc_modem_loader` baru** (6934e4d): ABI stok `unisoc,modem`, `/dev/modem` `/dev/pmsys`. Driver `sprd_modem_loader` lama (`sprd,modem`, struct 840 byte) tidak pernah cocok dengan DT/userspace stok | `vxmodemd` (loader + Trusty kernelbootcp), `vxril` (AT) | native ⏳ |
+| SIPC (sbuf/sblock/spipe/stty/seth) | ✅ | — | VM: -19 wajar (tidak ada CP) |
+| Audio (VBC, codec SC2730, audio CP) | ✅ | pipewire (`vxtux-starterpack audio`) | native ⏳ |
+| Kamera (DCAM/CPP/sensor) | ✅ | `vxcam` (frame mentah; ISP HAL stok tertutup) | native ⏳ |
+| Trusty TEE | ✅ modul | dipakai `vxmodemd` | native ⏳ |
+
+Program userspace terbuka (pengganti `modem_control`, RIL, `connmgr`):
+**[Archana-Berry-Studio/vxtux-userspace](https://github.com/Archana-Berry-Studio/vxtux-userspace)**,
+catatan RE modem di `docs/RE-MODEM.md` repo tersebut.
+
+Boot native: initramfs `ci_qemu/initramfs/init.c` mencari rootfs ext4 berlabel
+`VXTUX_ROOT` otomatis (seluruh partisi super, ruang kosong super, atau USB),
+tidak lagi menulis ke partisi `cache` Android; `CONFIG_CMDLINE` dibersihkan dari
+`panic_on_warn`/`initcall_debug`.
+
 ## 🌸 Tentang proyek | About | プロジェクトについてなの
 
 > **ID:** Halo halo~ (｡•́︿•̀｡) VXTux ini kernel Linux yang fokus buat **Advan Tab VX Lite T1030** nyaa~ Targetnya Unisoc UMS512 / T618 desu! Gabungin driver upstream yang baik hati + port platform hati-hati + device-tree support~ Bukan config dump loh! (｀・ω・´) ✨
