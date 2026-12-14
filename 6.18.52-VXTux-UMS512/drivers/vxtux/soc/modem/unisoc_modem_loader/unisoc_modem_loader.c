@@ -39,6 +39,7 @@
 #include <linux/fs.h>
 #include <linux/io.h>
 #include <linux/mfd/syscon.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
