@@ -301,7 +301,7 @@ struct camera_module {
 	struct cam_thread_info dump_thrd;
 	struct camera_queue dump_queue;
 	struct completion dump_com;
-	struct timespec cur_dump_ts;
+	struct timespec64 cur_dump_ts;
 	uint32_t dump_count;
 	uint32_t in_dump;
 
@@ -1774,11 +1774,11 @@ static struct camera_frame *camcore_4in1_frame_deal(struct camera_module *module
 		 *	pframe->sensor_time.tv_usec == 0)
 		 */
 		{
-			struct timespec cur_ts;
+			struct timespec64 cur_ts;
 
-			memset(&cur_ts, 0, sizeof(struct timespec));
+			memset(&cur_ts, 0, sizeof(struct timespec64));
 			pframe->boot_sensor_time = ktime_get_boottime();
-			ktime_get_ts(&cur_ts);
+			ktime_get_ts64(&cur_ts);
 			pframe->sensor_time.tv_sec = cur_ts.tv_sec;
 			pframe->sensor_time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 		}
@@ -2000,11 +2000,11 @@ static struct camera_frame *camcore_bigsize_frame_deal(struct camera_module *mod
 		 * pframe->sensor_time.tv_usec == 0)
 		 */
 		{
-			struct timespec cur_ts;
+			struct timespec64 cur_ts;
 
-			memset(&cur_ts, 0, sizeof(struct timespec));
+			memset(&cur_ts, 0, sizeof(struct timespec64));
 			pframe->boot_sensor_time = ktime_get_boottime();
-			ktime_get_ts(&cur_ts);
+			ktime_get_ts64(&cur_ts);
 			pframe->sensor_time.tv_sec = cur_ts.tv_sec;
 			pframe->sensor_time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 		}
@@ -4686,7 +4686,7 @@ static int camcore_dumpraw_proc(void *param)
 	pr_info("start dump count: %d\n", module->dump_count);
 	while (module->dump_count) {
 		module->in_dump = 1;
-		ktime_get_ts(&module->cur_dump_ts);
+		ktime_get_ts64(&module->cur_dump_ts);
 		if (wait_for_completion_interruptible(
 			&module->dump_com) == 0) {
 			if ((atomic_read(&module->state) != CAM_RUNNING) ||
@@ -4751,9 +4751,9 @@ static int camcore_dumpraw_proc(void *param)
 	return 0;
 }
 
-static void camcore_timer_callback(unsigned long data)
+static void camcore_timer_callback(struct timer_list *t)
 {
-	struct camera_module *module = (struct camera_module *)data;
+	struct camera_module *module = container_of(t, struct camera_module, cam_timer);
 	struct camera_frame *frame;
 	int ret = 0;
 
@@ -4785,7 +4785,7 @@ static void camcore_timer_callback(unsigned long data)
 static void camcore_timer_init(struct timer_list *cam_timer,
 		unsigned long data)
 {
-	setup_timer(cam_timer, camcore_timer_callback, data);
+	timer_setup(cam_timer, camcore_timer_callback, 0);
 }
 
 static int camcore_timer_start(struct timer_list *cam_timer,
@@ -4804,7 +4804,7 @@ static int camcore_timer_start(struct timer_list *cam_timer,
 static int camcore_timer_stop(struct timer_list *cam_timer)
 {
 	pr_debug("stop timer\n");
-	del_timer_sync(cam_timer);
+	timer_delete_sync(cam_timer);
 	return 0;
 }
 
@@ -5180,9 +5180,9 @@ static int camcore_raw_post_proc(struct camera_module *module,
 	struct camera_frame *mid_frame = NULL;
 	struct camera_frame *dst_frame = NULL;
 	struct dcam_pipe_dev *dev = NULL;
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 
-	memset(&cur_ts, 0, sizeof(struct timespec));
+	memset(&cur_ts, 0, sizeof(struct timespec64));
 	pr_info("start\n");
 
 	ch = &module->channel[CAM_CH_CAP];
@@ -5213,7 +5213,7 @@ static int camcore_raw_post_proc(struct camera_module *module,
 	src_frame->height = proc_info->src_size.height;
 	src_frame->endian = proc_info->src_y_endian;
 	src_frame->pattern = proc_info->src_pattern;
-	ktime_get_ts(&cur_ts);
+	ktime_get_ts64(&cur_ts);
 	src_frame->sensor_time.tv_sec = cur_ts.tv_sec;
 	src_frame->sensor_time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 	src_frame->time = src_frame->sensor_time;
@@ -5357,9 +5357,9 @@ static int camcore_raw_post_proc_new(
 	struct camera_frame *src_frame;
 	struct camera_frame *mid_frame;
 	struct camera_frame *dst_frame;
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 
-	memset(&cur_ts, 0, sizeof(struct timespec));
+	memset(&cur_ts, 0, sizeof(struct timespec64));
 	pr_info("cam%d start\n", module->idx);
 
 	ch = &module->channel[CAM_CH_CAP];
@@ -5386,7 +5386,7 @@ static int camcore_raw_post_proc_new(
 		goto src_fail;
 
 	src_frame->fid = module->simu_fid++;
-	ktime_get_ts(&cur_ts);
+	ktime_get_ts64(&cur_ts);
 	src_frame->sensor_time.tv_sec = cur_ts.tv_sec;
 	src_frame->sensor_time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 	src_frame->time = src_frame->sensor_time;
@@ -6457,13 +6457,13 @@ probe_pw_fail:
 	return ret;
 }
 
-static int camcore_remove(struct platform_device *pdev)
+static void camcore_remove(struct platform_device *pdev)
 {
 	struct camera_group *group = NULL;
 
 	if (!pdev) {
 		pr_err("fail to get valid input ptr\n");
-		return -EFAULT;
+		return;
 	}
 
 	group = image_dev.this_device->platform_data;
@@ -6474,8 +6474,6 @@ static int camcore_remove(struct platform_device *pdev)
 		image_dev.this_device->platform_data = NULL;
 	}
 	misc_deregister(&image_dev);
-
-	return 0;
 }
 
 static const struct of_device_id sprd_cam_of_match[] = {

@@ -57,9 +57,9 @@ static inline void dcamint_dcam_int_record(uint32_t idx, uint32_t status)
 #ifdef DCAM_INT_RECORD
 	{
 		uint32_t cnt, time, int_no;
-		struct timespec cur_ts;
+		struct timespec64 cur_ts;
 
-		ktime_get_ts(&cur_ts);
+		ktime_get_ts64(&cur_ts);
 		time = (uint32_t)(cur_ts.tv_sec & 0xffff);
 		time <<= 16;
 		time |= (uint32_t)((cur_ts.tv_nsec / (NSEC_PER_USEC * 100)) & 0xffff);
@@ -84,7 +84,7 @@ static struct camera_frame *dcamint_frame_prepare(struct dcam_pipe_dev *dev,
 	struct dcam_path_desc *path = NULL;
 	struct camera_frame *frame = NULL;
 	struct dcam_frame_synchronizer *sync = NULL;
-	struct timespec *ts = NULL;
+	struct timespec64 *ts = NULL;
 	uint32_t dev_fid;
 
 	if (unlikely(!dev || !is_path_id(path_id)))
@@ -157,12 +157,12 @@ static void dcamint_frame_dispatch(struct dcam_pipe_dev *dev,
 				struct camera_frame *frame,
 				enum dcam_cb_type type)
 {
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 
 	if (unlikely(!dev || !frame || !is_path_id(path_id)))
 		return;
 
-	ktime_get_ts(&cur_ts);
+	ktime_get_ts64(&cur_ts);
 	frame->time.tv_sec = cur_ts.tv_sec;
 	frame->time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 	frame->boot_time = ktime_get_boottime();
@@ -179,11 +179,11 @@ static void dcamint_frame_dispatch(struct dcam_pipe_dev *dev,
 static void dcamint_sof_event_dispatch(struct dcam_pipe_dev *dev)
 {
 	struct camera_frame *frame = NULL;
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 
 	frame = cam_queue_empty_frame_get();
 	if (frame) {
-		ktime_get_ts(&cur_ts);
+		ktime_get_ts64(&cur_ts);
 		frame->boot_sensor_time = ktime_get_boottime();
 		frame->sensor_time.tv_sec = cur_ts.tv_sec;
 		frame->sensor_time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
@@ -298,7 +298,7 @@ static enum dcam_fix_result dcamint_fix_index_if_needed(struct dcam_pipe_dev *de
 	uint32_t frm_cnt = 0, cur_cnt = 0;
 	uint32_t old_index = 0, begin = 0, end = 0;
 	uint32_t old_n = 0, cur_n = 0, old_d = 0, cur_d = 0, cur_rd = 0;
-	struct timespec delta_ts;
+	struct timespec64 delta_ts;
 	ktime_t delta_ns;
 
 	frm_cnt = DCAM_REG_RD(dev->idx, DCAM_CAP_FRM_CLR) & 0x3f;
@@ -330,7 +330,7 @@ static enum dcam_fix_result dcamint_fix_index_if_needed(struct dcam_pipe_dev *de
 
 	/* record SOF timestamp for current frame */
 	dev->frame_ts_boot[tsid(dev->frame_index)] = ktime_get_boottime();
-	ktime_get_ts(&dev->frame_ts[tsid(dev->frame_index)]);
+	ktime_get_ts64(&dev->frame_ts[tsid(dev->frame_index)]);
 
 	if (frm_cnt == cur_cnt) {
 		dev->index_to_set = dev->frame_index + 1;
@@ -383,7 +383,7 @@ static enum dcam_fix_result dcamint_fix_index_if_needed(struct dcam_pipe_dev *de
 	/* restore timestamp and index for slow motion */
 	delta_ns = ktime_sub(dev->frame_ts_boot[tsid(old_index)],
 			dev->frame_ts_boot[tsid(old_index - 1)]);
-	delta_ts = timespec_sub(dev->frame_ts[tsid(old_index)],
+	delta_ts = timespec64_sub(dev->frame_ts[tsid(old_index)],
 				dev->frame_ts[tsid(old_index - 1)]);
 
 	while (--end >= begin) {
@@ -391,7 +391,7 @@ static enum dcam_fix_result dcamint_fix_index_if_needed(struct dcam_pipe_dev *de
 			= ktime_sub_ns(dev->frame_ts_boot[tsid(end + 1)],
 				delta_ns);
 		dev->frame_ts[tsid(end)]
-			= timespec_sub(dev->frame_ts[tsid(end + 1)],
+			= timespec64_sub(dev->frame_ts[tsid(end + 1)],
 				delta_ts);
 	}
 
@@ -430,7 +430,7 @@ static void dcamint_debug_dump(
 	struct dcam_pipe_dev *dev, struct dcam_dev_param *pm)
 {
 	int size;
-	struct timespec *frame_ts;
+	struct timespec64 *frame_ts;
 	struct camera_frame *frame = NULL;
 	struct debug_base_info *base_info;
 	void *pm_data;

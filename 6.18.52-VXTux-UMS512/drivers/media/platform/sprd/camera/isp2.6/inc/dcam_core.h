@@ -227,7 +227,7 @@ struct dcam_pipe_dev {
 	bool need_fix;
 	uint32_t handled_bits;
 	uint32_t iommu_status;
-	struct timespec frame_ts[DCAM_FRAME_TIMESTAMP_COUNT];
+	struct timespec64 frame_ts[DCAM_FRAME_TIMESTAMP_COUNT];
 	ktime_t frame_ts_boot[DCAM_FRAME_TIMESTAMP_COUNT];
 	uint32_t slowmotion_count;
 	uint32_t helper_enabled;

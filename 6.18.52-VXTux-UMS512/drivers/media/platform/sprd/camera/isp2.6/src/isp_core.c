@@ -2179,10 +2179,10 @@ static int ispcore_postproc_irq(void *handle, uint32_t idx,
 	struct isp_sw_context *pctx = NULL;
 	struct camera_frame *pframe = NULL;
 	struct isp_path_desc *path;
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 	ktime_t boot_time;
 
-	memset(&cur_ts, 0, sizeof(struct timespec));
+	memset(&cur_ts, 0, sizeof(struct timespec64));
 	if (!handle || type >= POSTPROC_MAX) {
 		pr_err("fail to get valid input handle %p, type %d\n",
 			handle, type);
@@ -2197,7 +2197,7 @@ static int ispcore_postproc_irq(void *handle, uint32_t idx,
 	}
 
 	boot_time = ktime_get_boottime();
-	ktime_get_ts(&cur_ts);
+	ktime_get_ts64(&cur_ts);
 
 	stream = cam_queue_dequeue(&pctx->stream_ctrl_proc_q,
 		struct isp_stream_ctrl, list);

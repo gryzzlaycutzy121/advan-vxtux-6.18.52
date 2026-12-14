@@ -1,0 +1,42 @@
+name: Camera quick compile (sprd_camera + sprd-iommu, make -k)
+on:
+  workflow_dispatch:
+jobs:
+  cam:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+      - name: Deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-aarch64-linux-gnu libncurses-dev flex bison bc libssl-dev libelf-dev
+      - name: Config (sama dengan v17)
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          find scripts/ -type f -exec chmod +x {} +
+          cp .config .config.device
+          sed -i 's/\r$//' .config.device ../enhanced_config.cfg
+          scripts/kconfig/merge_config.sh -m -O . .config.device ../enhanced_config.cfg
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          grep -E "SPRD_CAMERA_ISP26|CONFIG_SPRD_IOMMU=" .config
+      - name: modules_prepare
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j$(nproc) modules_prepare
+      # -k: tampilkan SEMUA error kompilasi sekaligus, bukan berhenti di yang pertama.
+      - name: Compile sprd-iommu.o + camera/ (-k)
+        run: |
+          cd 6.18.52-VXTux-UMS512
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -k drivers/iommu/sprd-iommu.o 2>&1 | tee ../cam.log || true
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -k -j$(nproc) drivers/media/platform/sprd/camera/ 2>&1 | tee -a ../cam.log || true
+          echo "== ringkasan error"; grep -E "error:" ../cam.log | sort | uniq | head -200 || true
+          ! grep -q "error:" ../cam.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cam-log
+          path: cam.log

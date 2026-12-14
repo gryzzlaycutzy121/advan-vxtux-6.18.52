@@ -21,6 +21,7 @@ cam-src-$(CONFIG_COMPAT) := $(ISP)/compat/compat_cam_drv.c
 sprd_camera-y := $(patsubst %.c,%.o,$(cam-src) $(cam-src-y))
 
 ccflags-y += -DPROJ_SHARKL5PRO
+ccflags-y += -include $(src)/$(ISP)/inc/cam_compat618.h
 ccflags-y += -I$(src)/common -I$(src)/interface
 ccflags-y += -I$(src)/$(ISP)/inc -I$(src)/$(ADPT)/inc -I$(src)/$(ISP)/test
 ccflags-y += -I$(srctree)/drivers/media/platform/sprd/sensors/sprd_sensor

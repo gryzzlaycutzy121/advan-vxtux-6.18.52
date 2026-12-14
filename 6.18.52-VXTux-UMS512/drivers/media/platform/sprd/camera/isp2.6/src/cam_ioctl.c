@@ -18,10 +18,10 @@ static int camioctl_time_get(struct camera_module *module,
 {
 	int ret = 0;
 	struct sprd_img_time utime;
-	struct timespec ts;
+	struct timespec64 ts;
 
-	memset(&ts, 0, sizeof(struct timespec));
-	ktime_get_ts(&ts);
+	memset(&ts, 0, sizeof(struct timespec64));
+	ktime_get_ts64(&ts);
 	utime.sec = (uint32_t)ts.tv_sec;
 	utime.usec = (uint32_t)(ts.tv_nsec / NSEC_PER_USEC);
 	pr_debug("get_time %d.%06d\n", utime.sec, utime.usec);

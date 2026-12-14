@@ -85,9 +85,9 @@ static inline void ispint_isp_int_record(
 #ifdef ISP_INT_RECORD
 	{
 		uint32_t cnt, time, int_no;
-		struct timespec cur_ts;
+		struct timespec64 cur_ts;
 
-		ktime_get_ts(&cur_ts);
+		ktime_get_ts64(&cur_ts);
 		time = (uint32_t)(cur_ts.tv_sec & 0xffff);
 		time <<= 16;
 		time |= (uint32_t)((cur_ts.tv_nsec / (NSEC_PER_USEC * 100)) & 0xffff);
@@ -408,7 +408,7 @@ static void ispint_frame_dispatch(enum isp_context_id idx,
 				struct camera_frame *frame,
 				enum isp_cb_type type)
 {
-	struct timespec cur_ts;
+	struct timespec64 cur_ts;
 	struct isp_pipe_dev *dev;
 	struct isp_sw_context *pctx;
 
@@ -418,7 +418,7 @@ static void ispint_frame_dispatch(enum isp_context_id idx,
 	if (unlikely(!dev || !frame))
 		return;
 
-	ktime_get_ts(&cur_ts);
+	ktime_get_ts64(&cur_ts);
 	frame->time.tv_sec = cur_ts.tv_sec;
 	frame->time.tv_usec = cur_ts.tv_nsec / NSEC_PER_USEC;
 	frame->boot_time = ktime_get_boottime();
