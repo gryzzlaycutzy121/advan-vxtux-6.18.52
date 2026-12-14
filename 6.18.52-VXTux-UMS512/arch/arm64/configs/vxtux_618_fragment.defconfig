@@ -91,9 +91,18 @@ CONFIG_CHARGER_MANAGER=m
 # the boot/ copies (u32). So platform/ is the correct implementation; boot/ is the
 # divergent one. WCN_INTEG is now =m, which turns boot/ into its own .ko instead
 # of forcing one of the two stacks to vanish.
-CONFIG_WCN_INTEG=m
-CONFIG_WCN_PLATFORM=m
-CONFIG_WCN_SIPC=m
+# 2026-12-14: WCN_INTEG/WCN_PLATFORM/WCN_SIPC OFF. Sebagai =m, boot/ menjadi
+# wcn_integrate{,_boot,_dev}.ko yang bergantung SIKLIS dengan wcn_core.ko
+# (wcn_core -> wcn_integrate -> wcn_integrate_dev -> wcn_core): kernel tidak
+# bisa memuat satu pun, depmod Artix crash (assert depmod_report_cycles).
+# Selain itu IS_ENABLED(CONFIG_WCN_INTEG) jadi benar di dalam wcn_core, jadi
+# jalur chip integrated (Sharkle/Pike2/QogirL6) ikut dikompilasi, padahal papan ini
+# SC2355 eksternal via SDIO ("unisoc,marlin3lite_sdio"). Jalur
+# !IS_ENABLED(CONFIG_WCN_INTEG) di platform/ memang ditulis vendor untuk SDIO.
+# Blob stok pun hanya wcn_bsp.ko + sprd_wlan_combo.ko + sprdbt_tty.ko.
+# CONFIG_WCN_INTEG is not set
+# CONFIG_WCN_PLATFORM is not set
+# CONFIG_WCN_SIPC is not set
 # The four above must all be =m. WCN_PLATFORM and WCN_SIPC depend on WCN_INTEG,
 # so if either is =y, kconfig must promote WCN_INTEG to =y to keep the =y
 # dependency valid, and boot/wcn_integrate*.o ends up in the same vmlinux.a as

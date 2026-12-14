@@ -65,7 +65,11 @@ wcn_core-y += wcn_op.o
 # sufiks _integ di berkasnya, preseden yang sama dengan
 # mdbg_dump_mem_integ. Konsumen procfs memakai milik wcn_dump.c (badan
 # identik).
+# 2026-12-14: hanya untuk chip integrated; papan SDIO (WCN_INTEG off) tidak
+# memakainya dan isinya memanggil simbol boot/ (s_wcn_device, wcn_get_btwf_*).
+ifneq ($(CONFIG_WCN_INTEG),)
 wcn_core-y += wcn_dump_integrate.o
+endif
 wcn_core-y += rf/rf.o
 
 # --- pengganti trusty: verifikasi citra (lihat berkasnya untuk deviasi) ---

@@ -852,6 +852,8 @@ static void  sprdwl_remove(struct platform_device *pdev)
 
 static const struct of_device_id sprdwl_of_match[] = {
 	{.compatible = "sprd,sc2355-wifi",},
+	/* DT stok UMS512 (vendor_boot): sprd-marlin3/wlan */
+	{.compatible = "sprd,sc2355-sdio-wifi",},
 	{}
 };
 MODULE_DEVICE_TABLE(of, sprdwl_of_match);

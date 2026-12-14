@@ -3034,6 +3034,8 @@ static const struct of_device_id marlin_match_table[] = {
 	{.compatible = "sprd,marlin3",},
 	{ },
 };
+/* alias of: supaya udev memuat wcn_core.ko otomatis dari node sprd-marlin3 */
+MODULE_DEVICE_TABLE(of, marlin_match_table);
 
 static struct platform_driver marlin_driver = {
 	.driver = {
