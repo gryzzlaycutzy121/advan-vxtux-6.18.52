@@ -267,17 +267,22 @@ static int __init vendor_abi_init(void)
 	 */
 	WRITE_ONCE(kimage_vaddr, (u64)(unsigned long)_text);
 
-	/* Tabel [T] harus menutup 0..27 tanpa lubang kecuali bit 22. */
+	/*
+	 * Tabel [T] harus menutup 0..27 tanpa lubang. Bit 22 tidak dipakai 5.4,
+	 * tapi tetap punya baris penanda di abi_caps54 (static_assert di atas
+	 * menuntut ARM64_NCAPS_54 baris), jadi semua 28 bit harus terlihat.
+	 */
 	{
 		unsigned long seen = 0;
 		unsigned int i, rows = ARRAY_SIZE(abi_caps54);
+		unsigned int have;
 
 		for (i = 0; i < rows; i++)
 			__set_bit(abi_caps54[i].bit, &seen);
-		if (!test_bit(22, &seen) || bitmap_weight(&seen, ARM64_NCAPS_54) !=
-		    ARM64_NCAPS_54 - 1)
+		have = bitmap_weight(&seen, ARM64_NCAPS_54);
+		if (have != ARM64_NCAPS_54)
 			pr_warn("table [T] inconsistent (missing bits=%u)\n",
-				bitmap_weight(&seen, ARM64_NCAPS_54));
+				ARM64_NCAPS_54 - have);
 	}
 
 	vendor_abi_fill_hwcaps();

@@ -1306,6 +1306,14 @@ static const struct of_device_id himax_match_table[] = {
 #define himax_match_table NULL
 #endif
 
+/* Tanpa id_table, inti SPI 6.x memperingatkan "no spi_device_id" dan
+ * modalias spi:hxcommon tidak bisa memicu autoload modul. */
+static const struct spi_device_id himax_spi_ids[] = {
+	{ "hxcommon", 0 },
+	{ }
+};
+MODULE_DEVICE_TABLE(spi, himax_spi_ids);
+
 static struct spi_driver himax_common_driver = {
 	.driver = {
 		.name =		HIMAX_common_NAME,
@@ -1317,12 +1325,12 @@ static struct spi_driver himax_common_driver = {
 	},
 	.probe =	himax_chip_common_probe,
 	.remove =	himax_chip_common_remove,
+	.id_table =	himax_spi_ids,
 };
 
 static int __init himax_common_init(void)
 {
-	printk(KERN_ERR "Himax common touch panel driver init 123!\n");
-	printk(KERN_ERR "Himax check double loading\n");
+	pr_info("Himax common touch panel driver init\n");
 	if (g_mmi_refcnt++ > 0) {
 		I("Himax driver has been loaded! ignoring....\n");
 		return 0;
