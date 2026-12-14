@@ -43,23 +43,14 @@ struct client_info_t {
 	__u8 pw_count;
 };
 
-/* V18: Guard against redefinition */
-#ifndef berry_vsp_mutex_compat_defined
-#define berry_vsp_mutex_compat_defined
-struct berry_vsp_mutex_compat {
-	unsigned long owner;
-	int magic;
-};
-typedef struct berry_vsp_mutex_compat berry_client_lock_t;
-static inline void __berry_mutex_lock(berry_client_lock_t *m) { (void)m; }
-static inline void __berry_mutex_unlock(berry_client_lock_t *m) { (void)m; }
-static inline void __berry_mutex_init(berry_client_lock_t *m) { (void)m; }
-#endif
+#ifdef __KERNEL__
+#include <linux/mutex.h>
 
 struct vsp_pw_domain_info_t {
 	struct client_info_t pw_vsp_info[VSP_PW_DOMAIN_COUNT_MAX];
-	struct berry_vsp_mutex_compat client_lock;  /* V18: restore for VSP driver */
+	struct mutex client_lock;
 	__u8 vsp_pw_state;
 };
+#endif
 
 #endif

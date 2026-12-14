@@ -71,13 +71,27 @@ static inline int security_mmap_backing_file(struct vm_area_struct *vma,
     return 0;
 }
 
-/* ====== vsp_pw_on / vsp_pw_off (VXTux tree missing) ====== */
-static inline int vsp_pw_on(int domain) { (void)domain; return 0; }
-static inline int vsp_pw_off(int domain) { (void)domain; return 0; }
+/* ====== vsp_pw_on / vsp_pw_off, sprd_cam_* ======
+ * Fungsi aslinya ada di drivers/pmdomain/sprd/. Stub hanya bila driver
+ * power domain-nya tidak terjangkau (tidak dibangun / modul dari built-in). */
+#if IS_REACHABLE(CONFIG_SPRD_VSP_PW_DOMAIN)
+int vsp_pw_on(u8 client);
+int vsp_pw_off(u8 client);
+#else
+static inline int vsp_pw_on(u8 client) { (void)client; return 0; }
+static inline int vsp_pw_off(u8 client) { (void)client; return 0; }
+#endif
+#if IS_REACHABLE(CONFIG_SPRD_CAMSYS_PW_DOMAIN)
+int sprd_cam_pw_on(void);
+int sprd_cam_pw_off(void);
+int sprd_cam_domain_eb(void);
+int sprd_cam_domain_disable(void);
+#else
 static inline int sprd_cam_pw_on(void) { return 0; }
 static inline int sprd_cam_pw_off(void) { return 0; }
 static inline int sprd_cam_domain_eb(void) { return 0; }
 static inline int sprd_cam_domain_disable(void) { return 0; }
+#endif
 
 
 
