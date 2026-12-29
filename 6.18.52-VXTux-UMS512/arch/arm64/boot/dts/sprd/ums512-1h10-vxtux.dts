@@ -1611,9 +1611,13 @@ charger@6b {
  *   operating-points = 384/512/614.4/768/850 MHz (freq KHz pairs, 2nd = uV)
  *   gpu-supply       = present
  *
- * Panfrost requires THREE named interrupts (job, mmu, gpu) and a
- * "mali"-named supply, plus operating-points-v2, or probe fails. The old node
- * had one interrupt named "gpu", so it could not have worked either way.
+ * Panfrost requires THREE named interrupts (job, mmu, gpu) or probe fails;
+ * without operating-points-v2 it probes but devfreq/DVFS is skipped. The old
+ * node had one interrupt named "gpu", so it could not have worked either way.
+ * A "mali"-named supply is NOT required: without it the OPP core logs
+ *   error -ENODEV: _opp_set_regulators: no regulator (mali) found
+ * and panfrost continues (verified in emulation; the stock DCDC_GPU rail is
+ * always-on and has no mainline regulator driver).
  * ============================================================ */
 / {
 	gpu: gpu@60000000 {
@@ -1692,12 +1696,13 @@ gpu_pd: power-domain {
 
 	/* Vendor mali_clock_on(), stock DT values. Clocks are enabled in this
 	 * order after the latch is released and disabled in reverse before it
-	 * is asserted: AON gpu_eb, the DVFS PLL sources, then the GPU gates
-	 * (which sit inside the gated domain and lose state on power-off). */
-	clocks = <&aonapb_gate CLK_GPU_EB>,
-		 <&pll2 CLK_TWPLL_384M>, <&pll2 CLK_TWPLL_512M>,
+	 * is asserted (clk_bulk_disable_unprepare() walks the list backwards):
+	 * the DVFS PLL sources, the AON gpu_eb gate, then the GPU gates (which
+	 * sit inside the gated domain and lose state on power-off). */
+	clocks = <&pll2 CLK_TWPLL_384M>, <&pll2 CLK_TWPLL_512M>,
 		 <&pll2 CLK_LPLL_614M4>, <&pll2 CLK_TWPLL_768M>,
 		 <&pll2 CLK_GPLL>,
+		 <&aonapb_gate CLK_GPU_EB>,
 		 <&gpu_clk CLK_GPU_CORE_EB>, <&gpu_clk CLK_GPU_MEM_EB>,
 		 <&gpu_clk CLK_GPU_SYS_EB>;
 

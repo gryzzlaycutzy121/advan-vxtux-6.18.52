@@ -50,13 +50,13 @@
 #include <linux/kernel.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
-#include <linux/spinlock.h>
 
 #define SPRD_GPU_GATE_PROP	"top_force_shutdown"
 #define SPRD_GPU_CELLS		2
@@ -102,7 +102,7 @@ struct sprd_gpu_pd {
 	struct clk_hw dvfs_hw;
 	u32 freqs[SPRD_GPU_MAX_OPP];
 	int num_freqs;
-	spinlock_t lock;	/* cur_index + powered */
+	struct mutex lock;	/* cur_index + powered; regmap writes may sleep */
 	int cur_index;
 	bool powered;
 
@@ -183,7 +183,6 @@ static void sprd_gpu_program(struct sprd_gpu_pd *pd)
 
 static int sprd_gpu_glue_on(struct sprd_gpu_pd *pd)
 {
-	unsigned long flags;
 	int ret;
 
 	/* the efuse provider is a module: retry until it has bound */
@@ -200,10 +199,10 @@ static int sprd_gpu_glue_on(struct sprd_gpu_pd *pd)
 		udelay(SPRD_GPU_CLK_SETTLE_US);
 	}
 
-	spin_lock_irqsave(&pd->lock, flags);
+	mutex_lock(&pd->lock);
 	sprd_gpu_program(pd);
 	pd->powered = true;
-	spin_unlock_irqrestore(&pd->lock, flags);
+	mutex_unlock(&pd->lock);
 
 	udelay(SPRD_GPU_CFG_SETTLE_US);
 	return 0;
@@ -211,11 +210,9 @@ static int sprd_gpu_glue_on(struct sprd_gpu_pd *pd)
 
 static void sprd_gpu_glue_off(struct sprd_gpu_pd *pd)
 {
-	unsigned long flags;
-
-	spin_lock_irqsave(&pd->lock, flags);
+	mutex_lock(&pd->lock);
 	pd->powered = false;
-	spin_unlock_irqrestore(&pd->lock, flags);
+	mutex_unlock(&pd->lock);
 
 	if (pd->clks_on) {
 		clk_bulk_disable_unprepare(pd->num_clks, pd->clks);
@@ -301,16 +298,15 @@ static int sprd_gpu_dvfs_set_rate(struct clk_hw *hw, unsigned long rate,
 				  unsigned long parent_rate)
 {
 	struct sprd_gpu_pd *pd = to_sprd_gpu_pd(hw);
-	unsigned long flags;
 	int idx = sprd_gpu_dvfs_pick(pd, rate);
 
-	spin_lock_irqsave(&pd->lock, flags);
+	mutex_lock(&pd->lock);
 	pd->cur_index = idx;
 	/* The DVFS registers are inside the GPU domain: while it is off, only
 	 * remember the index; power-on programs it (vendor behaviour). */
 	if (pd->powered)
 		sprd_gpu_cell_write(&pd->dvfs_index, idx);
-	spin_unlock_irqrestore(&pd->lock, flags);
+	mutex_unlock(&pd->lock);
 	return 0;
 }
 
@@ -367,7 +363,7 @@ static int sprd_gpu_pd_probe(struct platform_device *pdev)
 	if (!pd)
 		return -ENOMEM;
 	pd->dev = dev;
-	spin_lock_init(&pd->lock);
+	mutex_init(&pd->lock);
 
 	sprd_gpu_cell_get(pd, SPRD_GPU_GATE_PROP, &pd->gate);
 	if (!pd->gate.map || !pd->gate.mask) {
