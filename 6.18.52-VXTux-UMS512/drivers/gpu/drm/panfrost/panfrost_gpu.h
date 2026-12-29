@@ -7,6 +7,7 @@
 
 struct panfrost_device;
 
+int panfrost_gpu_emu_init(struct panfrost_device *pfdev);
 int panfrost_gpu_init(struct panfrost_device *pfdev);
 void panfrost_gpu_fini(struct panfrost_device *pfdev);
 

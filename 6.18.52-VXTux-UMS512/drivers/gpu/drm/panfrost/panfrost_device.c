@@ -3,6 +3,7 @@
 /* Copyright 2019 Linaro, Ltd, Rob Herring <robh@kernel.org> */
 
 #include <linux/clk.h>
+#include <linux/of.h>
 #include <linux/reset.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
@@ -244,10 +245,16 @@ int panfrost_device_init(struct panfrost_device *pfdev)
 			goto out_devfreq;
 	}
 
-	pfdev->iomem = devm_platform_ioremap_resource(pfdev->pdev, 0);
-	if (IS_ERR(pfdev->iomem)) {
-		err = PTR_ERR(pfdev->iomem);
-		goto out_regulator;
+	if (of_property_read_bool(pfdev->dev->of_node, "arm,mali-emulated")) {
+		err = panfrost_gpu_emu_init(pfdev);
+		if (err)
+			goto out_regulator;
+	} else {
+		pfdev->iomem = devm_platform_ioremap_resource(pfdev->pdev, 0);
+		if (IS_ERR(pfdev->iomem)) {
+			err = PTR_ERR(pfdev->iomem);
+			goto out_regulator;
+		}
 	}
 
 	err = panfrost_gpu_init(pfdev);

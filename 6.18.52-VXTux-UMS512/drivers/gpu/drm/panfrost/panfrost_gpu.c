@@ -57,6 +57,55 @@ static irqreturn_t panfrost_gpu_irq_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+/*
+ * Software register file for a guest without Mali hardware (LKVM/kvmtool has
+ * no GPU emulation). Enabled only when the GPU DT node has the
+ * "arm,mali-emulated" property: GPU reads/writes hit a zeroed 1 MiB buffer
+ * preloaded with Mali-G52 MP2 feature values, so the real Panfrost driver
+ * completes reset, feature detection and power-on and registers a DRM device.
+ * This does not render: jobs never execute and no IRQ is ever raised.
+ */
+int panfrost_gpu_emu_init(struct panfrost_device *pfdev)
+{
+	void __iomem *base;
+	void *mem;
+	int i;
+
+	mem = devm_kzalloc(pfdev->dev, 0x100000, GFP_KERNEL);
+	if (!mem)
+		return -ENOMEM;
+	base = mem;
+	pfdev->iomem = base;
+
+	writel_relaxed(0x74020000, base + GPU_ID);
+	writel_relaxed(0x07130210, base + GPU_L2_FEATURES);
+	writel_relaxed(0x00000000, base + GPU_CORE_FEATURES);
+	writel_relaxed(0x00080800, base + GPU_TILER_FEATURES);
+	writel_relaxed(0x00000001, base + GPU_MEM_FEATURES);
+	writel_relaxed(0x00002830, base + GPU_MMU_FEATURES);
+	writel_relaxed(0x00000001, base + GPU_AS_PRESENT);
+	writel_relaxed(0x00000007, base + GPU_JS_PRESENT);
+	for (i = 0; i < 3; i++)
+		writel_relaxed(0x00000001, base + GPU_JS_FEATURES(i));
+	writel_relaxed(0x00000200, base + GPU_THREAD_MAX_THREADS);
+	writel_relaxed(0x00000180, base + GPU_THREAD_MAX_WORKGROUP_SIZE);
+	writel_relaxed(0x00000100, base + GPU_THREAD_MAX_BARRIER_SIZE);
+	writel_relaxed(0x00000003, base + GPU_SHADER_PRESENT_LO);
+	writel_relaxed(0x00000001, base + GPU_TILER_PRESENT_LO);
+	writel_relaxed(0x00000001, base + GPU_L2_PRESENT_LO);
+	writel_relaxed(0x00000003, base + GPU_STACK_PRESENT_LO);
+
+	/* reset polls GPU_INT_RAWSTAT & GPU_IRQ_RESET_COMPLETED */
+	writel_relaxed(GPU_IRQ_RESET_COMPLETED, base + GPU_INT_RAWSTAT);
+
+	/* power-on polls *_READY_LO == *_present */
+	writel_relaxed(0x00000003, base + SHADER_READY_LO);
+	writel_relaxed(0x00000001, base + TILER_READY_LO);
+	writel_relaxed(0x00000001, base + L2_READY_LO);
+
+	return 0;
+}
+
 int panfrost_gpu_soft_reset(struct panfrost_device *pfdev)
 {
 	int ret;
