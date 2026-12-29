@@ -65,6 +65,9 @@ jobs:
           tail -c 28 /tmp/out/Image_lkvmscreen.mods/vkms.ko | grep -q 'Module signature appended' \
             && echo "vkms.ko bertanda tangan" || { echo "::error::vkms.ko tidak bertanda tangan"; exit 1; }
           strings /tmp/out/Image_lkvmscreen.mods/vkms.ko | grep -m1 '^vermagic='
+          # Semua modul bertanda tangan dari build yang sama (untuk uji /vxmods di LKVM)
+          ( cd /tmp/mods && find . -name '*.ko' | tar -czf /tmp/out/signed_kos.tar.gz -T - )
+          ls -lh /tmp/out/signed_kos.tar.gz
           ls -lR /tmp/out
       - name: Upload artefak lkvm-screen
         uses: actions/upload-artifact@v4
